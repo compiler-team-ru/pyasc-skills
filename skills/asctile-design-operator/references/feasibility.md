@@ -1,226 +1,347 @@
-# Design reference: feasibility check
+# Design reference: installed capabilities and feasibility
 
-Feasibility is decided **before** a brief is emitted. Facts below carry provenance
-from the validated installed package (`pyasc-dev 1.1.1.dev20261123081345`,
-Python 3.13.5, `Platform.Ascend950PR_9599` → `CompilationArch.C310`). They are not a
-runtime version-equality gate. Sources are named per fact. When in doubt, re-derive
-the fact from the installed package — never trust old skills or memory.
+Feasibility is evaluated against the **complete mandatory semantics and the synthesized
+structure**, not against operator names or the availability of a previous example.
+Facts below were queried from `pyasc-dev 1.1.1.dev20261123081345`, Python 3.13.5, and
+Task-1 installed/applied probes. Re-query the actual installation and requested profile
+before relying on them. Version strings are provenance, not a version-equality gate.
 
-## Platform and on-chip capacities
+Use three different evidence classes:
 
-Verified in `asc/runtime/launcher.py::get_platform_info` (PlatformInfo dataclass) and
-confirmed live against the simulator via `Launcher.get_core_num()` and
-`get_platform_info(Platform.Ascend950PR_9599)`:
+- **Installed fact:** signature, argument checker, enum, active-profile query or other
+  directly observed installed contract, with a source and query context.
+- **Applied compile fact:** a real fresh-cache compiler observation with its exact
+  profile/toolchain and compile-only limitation.
+- **Assumption:** a plausible lowering, fusion, architecture-portability, or runtime
+  property not established for the selected context. It needs an
+  `early_compile_probe` plan where compilation can resolve it and remains a limitation
+  where it cannot. An assumption may cover an installed-exposed mechanism's lowering or
+  portability; it must never invent an API, dtype, result tuple, location, or transfer
+  that the installed contract rejects or does not expose.
 
-| Memory | Capacity (bytes) | Role |
-|---|---:|---|
-| UB | 253 952 (248 KiB) | Vector working set; only location Vector ops run on |
-| L1 | 524 288 (512 KiB) | Cube operand staging (GM→L1), L0C→L1 result staging, JoinBy* rejoin |
-| L0A | 65 536 (64 KiB) | Left matmul operand |
-| L0B | 65 536 (64 KiB) | Right matmul operand |
-| L0C | 262 144 (256 KiB) | fp32 accumulator bank — produced by `matmul`/`matmul_acc`/`zeros_acc`; the accumulator can also be consumed in place by the L0C-capable op `asctile.relu` and by the output cast before `copy`/`copy_out` (see Cube path facts) |
-| BT | 4 096 (4 KiB) | 1-D bias operand for matmul/zeros_acc |
+`evidence_basis` is informational. Missing historical evidence or a missing worked
+example is not infeasibility and does not prevent a complete brief.
 
-- `Launcher.check_memory_overflow(memory_consumed)` compares compiler-reported
-  consumption against exactly these six banks — it is the protocol's memory-capacity
-  check (`asc/runtime/launcher.py:159`).
-- Physical structure: the installed `prog_model_ops` contract documents two Vector
-  sub-cores and one Cube sub-core per AIC on Ascend950PR_9599. `cv_ratio` is declared
-  as `CompileOptions.cv_ratio: Literal[1, 2]` (`compiler.py:22`) and the runtime
-  membership check is at `compiler.py:87-88`; use the symbol + contract rather than a
-  simulator-only config field as the source.
-- `Launcher.get_core_num()` queries the runtime at run time (32 AICs observed on the
-  Ascend950PR_9599 simulator). The brief must not bake a core count into any
-  structural decision — grids are derived at launch time.
+## 1. Execution context is not Design scope
 
-## Route-required facts
+Keep these fields independent in `requested_execution`:
 
-### Cube path (`cube`, `cube_vector`)
+- `device_profile` and its validation status;
+- `compilation_arch` derived through the installed profile mapping;
+- `execution_backend` (`simulator` or `npu`);
+- `host_backend` and `tensor_residency`;
+- explicit user selection, fallback permission and environment limitations.
 
-Verified in `asc/experimental/asctile/language/binary_ops.py::matmul` /
-`matmul_acc`, `creation_ops.py::zeros_acc`, `memory_ops.py::copy`/`copy_in`/`copy_out`:
+`Ascend950PR_9599` / C310 is the **currently validated device profile**. Other installed
+profiles do not deactivate Design. They receive an `environment/capability` limitation
+until their execution/profile acceptance exists; this is not a product-scope decision.
+An explicit backend is never silently replaced. Runtime unavailability belongs to
+execution preflight/outcome handling and does not change mathematical feasibility.
 
-- `matmul`/`matmul_acc` operands must be 2-D `LocalTensor`s with dtype `float16`,
-  `bfloat16`, or `float32`; operands are internally relocated to `L0A`/`L0B`. The
-  checker also accepts fp8 pairs, but fp8 is not end-to-end validated and is not a
-  supported MVP dtype. A request for a Cube contraction on int8/int32/fp64 is
-  **infeasible**; other platform-feasible dtypes outside the published fp16 templates
-  are candidate/unsupported, not automatically infeasible.
-- The accumulator is **always `float32` in `L0C`** (`zeros_acc` dtype restriction;
-  `matmul` docstring: "Result tensor type is always `float32`"). A spec demanding
-  fp16 accumulation on the Cube path is infeasible — the fp32→output cast happens on
-  the way out.
-- Bias, when used on the Cube path, is a **1-D tensor in `BT`** whose size equals the
-  N dimension of the output (`check_bias` in `language/utils.py`); dtypes
-  fp16/bf16/fp32 are auto-promoted to fp32 inside the mmad. BT storage is charged at
-  the **loaded** dtype, not at fp32: the 4 096-byte bank allows 2 048 fp16 elements.
-  This is a structural constraint on `base_n` only when the Cube-side bias path is
-  chosen.
-- `copy` supports relocations: `L1→L0A/L0B/BT`, `L0C→L1`, `L0C→UB`, `UB→L1`,
-  `UB→UB` (`memory_ops.py::copy` docstring, "Supported location transfers").
-  **`L1↔L1` is unsupported**, and there is **no `L1→L0C`** — every Cube operand
-  goes through `L0A`/`L0B`.
-- `copy_in` accepts locations `UB, L1, L0A, L0B, BT` (`copy_in` docstring). A
-  direct `copy_in(..., L0A/L0B)` is legal — the compiler splits it into
-  `GM→L1→L0A/L0B` internally (`add_split_cube_load` pass, `compiler.py:129`), so a
-  brief may choose implicit L1 staging for a single-use operand or explicit
-  `copy_in(..., L1)` + `copy(..., L0A/L0B)` when the L1 tile shape must be
-  controlled (transpose fusion, full-load reuse, double-buffered K loops).
-- `real_shape`/`pad_value` masking is legal only on **UB/Auto** loads. It is illegal
-  on BT as well as L1/L0A/L0B: `memory_ops.py`'s docstring omits BT, but the installed
-  `LoadOp::verify` enforces UB/Auto and rejects BT. Cube operand tails use true GM
-  descriptors and the supported static-padded/static-tile Model path; never plan a
-  masked load into BT/L1/L0A/L0B.
-- `copy_out` stores from **`UB` and `L0C`** locations (`copy_out` docstring). A spec
-  that would require storing directly from `L1`/`L0A`/`L0B` has no legal path.
-- `DistribMode` constraints (`memory_ops.py::copy` + `prog_model_ops.py::cv_strategy`):
-  - `SplitByM` (L0C→UB): source 2-D, **M axis multiple of 2**; each sub-block gets
-    `[M/2, N]`.
-  - `SplitByN` (L0C→UB): source 2-D, **N axis multiple of 32**; each sub-block gets
-    `[M, N/2]`.
-  - `JoinByM`/`JoinByN` (UB→L1): doubles the axis back; pairs with the same-axis
-    Split when data re-enters the Cube.
-  - `FullVec0`/`FullVec1` (L0C→UB, UB→L1): whole tensor to one sub-block — no UB
-    halving.
-  - `cv_strategy(split)` accepts **only** `SplitByM`/`SplitByN`
-    (`CVStrategyContext.__init__` raises otherwise) and marks a *region*: an explicit
-    `distrib=` is rejected inside that region, not automatically on every unrelated
-    transfer in the kernel. For the published MVP, use manual `SplitByM` at
-    `cv_ratio=2`; other distribution styles are candidate practice only.
-- In-kernel `transpose` as a standalone op is supported only for **2-D tensors in
-  UB**, and the input shape must additionally be a **multiple of 16 for 2- or
-  4-byte elements, or 32 for 1-byte elements** (`shape_ops.py::transpose`
-  docstring). The fused form — a `copy_in(...)` directly consumed by
-  `.transpose()`, fused into one data copy at compile time — supports any 2-D/3-D/
-  4-D tensor without the standalone constraints. A spec that needs a transpose on
-  an already-resident Cube tile cannot express it — plan it at `copy_in` or on the
-  host; this is a structural-design constraint, not per se infeasible.
-- `relu` supports locations `(UB, L0C)` (`unary_ops.py::relu`,
-  `support_loc=(TensorLocation.UB, TensorLocation.L0C)`). It is the **only**
-  elementwise op that runs on `L0C` — every other unary/binary/reduce op defaults
-  `support_loc` to `(UB,)` (verified by grep across `language/*.py`). This is the
-  L0C-fusion boundary the route decision uses: a lone `relu` on the GEMM result can
-  stay on the Cube side (`cube`); any UB-only epilogue op makes fused on-device
-  work a Vector-unit requirement (`cube_vector`).
-- `hf32=True` on `matmul`/`matmul_acc` requires `float32` inputs
-  (`check_matmul_arguments`); on fp16/bf16 inputs it raises.
+The installed package exposes `Backend.Model`, `Backend.NPU`, 20 `Platform` members and
+`CompilationArch.C220/C310`. `asc.runtime.config.platform_to_arch` maps the installed
+profiles to their compilation architectures. Human-facing prose uses simulator/NPU;
+the API enum is recorded only where code needs it.
 
-### Vector path (`vector`)
+## 2. Query active-profile capacities
 
-Verified in `memory_ops.py`, `unary_ops.py`, `reduction_ops.py`, `shape_ops.py`:
+`asc/runtime/launcher.py::get_platform_info` returns six capacities. The Task-1 probe
+also established that `Launcher.check_memory_overflow(memory_consumed)` obtains the
+active profile through `rt.get_soc_version()` before checking those capacities.
+Therefore a brief uses symbolic constraints against `queried_active_profile_*` values;
+it does not apply one profile's numbers as universal literals.
 
-- The only compute location is `UB` — `support_loc=(TensorLocation.UB,)` is the
-  default for elementwise ops. `copy_in(..., location=Auto)` resolves to UB.
-- `copy_in` local `shape` must be compile-time (ConstExpr/int); GM shapes and offsets
-  may be runtime. 1-D copies have no alignment constraint; **2-D+ UB copies require
-  the last dimension aligned to 32 bytes** (16 fp16, 8 fp32, 32 int8 elements).
-- `reduce_*` dtypes differ between the axis-reduction path and the scalar
-  (whole-tensor, no-dims) path — verified against `reduction_ops.py`
-  `support_dtypes` / `support_dtypes_as_1d`:
-  - `reduce_sum`: axes → `int32`/`int64`/`float32`; scalar → `int64`/`float16`/
-    `float32` (**int32 excluded** on the scalar path).
-  - `reduce_max`/`reduce_min`: axes → `int8`/`int16`/`int32`/`int64`/`float16`/
-    `bfloat16`/`float32`; scalar → `int16`/`int32`/`int64`/`float16`/`float32`
-    (**int8 and bf16 excluded** on the scalar path).
-  - `reduce_prod`: axes → `float32` only; **scalar prod is unsupported**
-    (`support_dtypes_as_1d=()`).
-  fp16/bf16 reductions that must accumulate must promote to fp32 first — only the
-  scalar path reads fp16 inputs directly, and bf16 has no scalar path at all.
-- `softmax` accepts `float16`/`float32`, 1-D or 2-D (`unary_ops.py::softmax`).
-- `cv_ratio=2` is *expressible* on a `vector` route — `CompileOptions` accepts
-  `Literal[1, 2]` regardless of kernel content, and `sub_block_num()`/`sub_block_idx()`
-  exist for sub-block-aware indexing — but it is not recommended: a pure-Vector
-  kernel has no L0C, so `DistribMode`/`cv_strategy` (which operate on `L0C→UB` /
-  `UB→L1` transfers) have nothing to split, and `cv_ratio=2` only changes the AIV
-  indexing convention without adding a compute pipe. Keep `cv_ratio=1` for `vector`;
-  its presence would be a structural oddity to justify, not an illegality.
-  Conversely, `DistribMode`/`cv_strategy` are defined only on `L0C→UB` and `UB→L1`
-  transfers (`memory_ops.py::copy`, `prog_model_ops.py::cv_strategy`) — they have no
-  operand to act on without a Cube-produced tensor, so do not put them in a
-  `vector` brief. (`sub_block_idx()`/`sub_block_num()` themselves are just index
-  queries and remain callable regardless.)
+Observed examples (bytes), retained to demonstrate profile dependence:
 
-## Structural impossibilities → infeasibility
+| Device profile | UB | L1 | L0A | L0B | L0C | BT |
+|---|---:|---:|---:|---:|---:|---:|
+| `Ascend910B1` | 196 608 | 524 288 | 65 536 | 65 536 | 131 072 | 1 024 |
+| `Ascend910_9362` | 196 608 | 524 288 | 65 536 | 65 536 | 262 144 | 1 024 |
+| `Ascend950PR_9599` | 253 952 | 524 288 | 65 536 | 65 536 | 262 144 | 4 096 |
 
-These are the requests that cannot be made to work with **any** tile sizes under the
-**installed AscTile API/contract**, so the answer is a report, not a brief. This is an
-AscTile feasibility verdict, not a claim that CANN or the hardware lacks the operator
-entirely:
+For the current validated simulator profile, the installed program-model contract
+documents two Vector sub-cores and one Cube sub-core per AIC, and
+`CompileOptions.cv_ratio` accepts `Literal[1, 2]`. `Launcher.get_core_num()` is a runtime
+query; a brief never hardcodes a core count or final grid. Capacities and sub-core
+behavior on another profile must be queried and, where necessary, probed for that
+profile.
 
-- A Cube contraction (`matmul`/`matmul_acc`) on int8 or another dtype rejected by the
-  installed argument contract. fp8 is not end-to-end validated in this MVP and must not
-  be treated as a supported production dtype merely because the checker accepts it.
-- A spec requiring an accumulation dtype other than fp32 in L0C.
-- A spec requiring masked (`real_shape`) loads into `BT`, `L1`, `L0A` or `L0B`.
-- A spec requiring Vector work that cannot be expressed through UB-resident ops
-  (e.g. an op on L0C that `support_loc` does not include, other than the documented
-  matmul/zeros_acc/relu set).
-- A `cube_vector` structure where the *spec-mandated* split is unsatisfiable —
-  e.g. it requires `SplitByM` but the spec's fixed shape/extents make an M-even
-  tile family impossible, requires `SplitByN` but `base_n % 32 == 0` cannot be
-  met, or simultaneously requires `cv_strategy` semantics and manual `distrib=`
-  control on the same transfers (the two mechanisms are mutually exclusive only within
-  the same transfer/CV region, not as a blanket whole-kernel rule). A spec-mandated split
-  that merely constrains tile
-  selection is a brief constraint, not infeasibility.
-- A single-tensor working set that cannot fit the relevant bank at the minimum legal
-  tile (e.g. a row length whose *aligned* UB footprint exceeds 253 952 bytes with no
-  legal way to tile the axis — verify the axis really cannot be tiled before
-  declaring infeasibility; most such requests are merely tile-constrained).
-- Any data path outside the supported `copy` relocation set — e.g. a requirement to
-  write GM directly from L1, or a required L1↔L1 copy.
-- A spec that forbids both the Cube path (for its contraction) and the Vector path
-  (for its elementwise work) simultaneously — nothing is left to run on.
+A tile-family capacity proof has the form:
 
-Capacity pressure that **is not** infeasibility: tiles that don't fit at first guess
-are a tile-family sizing matter for Implement. Infeasibility requires showing no
-legal tile family exists — typically because a *spec-fixed* extent (not a tile)
-exceeds a bank or violates an alignment the spec also fixes.
+```text
+sum(live allocations for the proposed tile family, including buffers and outputs)
+  <= the corresponding queried active-profile bank capacity
+```
 
-## Infeasibility report
+A failed initial numeric tile is Implement feedback, not Design infeasibility. A
+capacity-based `infeasible` result requires a symbolic/minimum-legal-tile proof that no
+permitted tiling or alternative route can satisfy a spec-fixed extent.
 
-When a check above fails, emit the report **instead of** a brief:
+## 3. Vector and general semantic capabilities
+
+Verified in installed `memory_ops.py`, `binary_ops.py`, `unary_ops.py`,
+`reduction_ops.py`, `shape_ops.py`, and `atomic_ops.py`; re-check the exact operation
+and variant used by a new brief.
+
+### Data placement and copies
+
+- Vector arithmetic/logic executes on UB-resident tiles. `copy_in(..., location=Auto)`
+  resolves to UB.
+- A local `copy_in` shape is compile-time; GM shapes and offsets may be runtime. One-
+  dimensional copies have no alignment constraint. Two-dimensional and higher UB copies
+  require the last dimension aligned to 32 bytes.
+- `real_shape`/`pad_value` masking is legal only on UB/Auto loads. True logical extents
+  still constrain every GM access, and padding must use the identity appropriate to the
+  semantic operation.
+- Bitwise operations accept signed integer families `int8`, `int16`, `int32`, and
+  `int64`; `bitwise_xor` is constructed from the installed bitwise operations. Exact
+  integer/boolean contracts preserve width, signedness and bit patterns and do not use
+  floating-point tolerances. Query the producing operation and output representation
+  for each required boolean result rather than assuming all consumers accept one bool
+  encoding.
+- Common arithmetic supports several integer and floating dtypes, but support differs
+  per operator. Always query the specific function rather than extrapolating from an
+  addition or cast.
+
+### Reductions and multi-tile combination
+
+Installed `reduce_*` dtype rules differ between axis and scalar whole-tensor paths:
+
+- `reduce_sum`: axes accept `int32`/`int64`/`float32`; scalar accepts
+  `int64`/`float16`/`float32`, excluding `int32`.
+- `reduce_max`/`reduce_min`: axes accept `int8`/`int16`/`int32`/`int64`/`float16`/
+  `bfloat16`/`float32`; scalar excludes `int8` and `bfloat16` from that list.
+- `reduce_prod`: axes accept `float32`; scalar product is not exposed by the installed
+  `support_dtypes_as_1d` contract.
+- Floating16/bfloat16 reductions that need accumulation may require explicit fp32
+  conversion or a different legal graph. Select this from task precision, not a generic
+  reference recipe.
+
+For a row/column extent exceeding one legal UB tile, synthesize partial tiles plus an
+explicit combine phase. Record `keep_dims`, output rank, additive/multiplicative/other
+identity padding, association/order requirements, partial-tail handling and determinism.
+A missing combine example is not a contradiction.
+
+- `softmax` accepts `float16`/`float32`, 1-D or 2-D (`unary_ops.py::softmax`), reducing the
+  whole 1-D tile or each 2-D row; revalidate the actual variant rather than treating this as a
+  registry gate.
+
+### Multi-output normalization
+
+The installed signatures establish:
+
+- `layer_norm(input, gamma, beta, epsilon, output_rstd=True)` requires gamma **and**
+  beta and returns `(output, mean, rstd)` by default. With `output_rstd=False`, the third
+  result is variance. Output has input shape/dtype; mean and the third result are fp32.
+  On C220, the installed docstring states that `output_rstd` is ignored and rstd is
+  always returned, so an architecture-independent variance requirement needs an
+  explicit alternate computation or contradiction analysis.
+- `rms_norm(input, gamma, epsilon)` requires gamma and returns one tensor.
+
+A brief maps **every** result to its semantic output and independent oracle. It must not
+discard mean/rstd, confuse rstd with variance, or omit mandatory gamma/beta. The fused
+operation is optional: a decomposed legal graph is also considered when it better meets
+shape, precision or architecture semantics.
+
+### Data movement, transpose, and mutation
+
+- Installed `gather`, `scatter`, and atomic mechanisms are separate capabilities. Query
+  their rank/index/bounds and duplicate-index behavior for the requested graph. Never
+  replace duplicate-index accumulation with an unordered last-write-wins scatter.
+- `atomic_add(src, dst, offsets)` accepts `int16`, `int32`, `float16`, `bfloat16`, and
+  `float32`; source and destination dtypes match and source is relocated to UB. Exact
+  int32 duplicate accumulation can use this fact when index mapping and initialization
+  are legal. Floating atomics require an explicit order/determinism decision.
+- Standalone in-kernel `transpose` supports only 2-D UB tensors, with shape multiples
+  of 16 for 2-/4-byte elements or 32 for 1-byte elements. A fused `copy_in(...)` directly
+  consumed by `.transpose()` supports 2-D/3-D/4-D forms without those standalone shape
+  restrictions. Restrict the particular mechanism, not the whole transpose request.
+- In-place and accumulate contracts name the initial GM owner, reads before writes,
+  alias rules, duplicate behavior and returned semantic-output mapping. Repeated
+  correctness/measurement launches snapshot and restore every mutable input outside
+  the measured interval.
+
+### Empty and zero-launch semantics
+
+A zero extent is a semantic case, not an API failure. When all required outputs are
+empty and the math is a no-op, specify a host-selected zero-launch branch before any
+positive launch-bound derivation: no JIT launch, no input/output access, the same output
+mapping, and measurement `not_applicable`. Do not invent a nonempty oracle comparison.
+
+For an empty reduction with a nonempty output, derive the mathematical identity or ask
+for the empty-domain rule; it is not automatically a no-op. Similar care applies to
+in-place outputs and to variants where only one extent is zero.
+
+### NaN, Inf, precision, and determinism
+
+Installed dtype acceptance does not define the user's special-value or reproducibility
+semantics. Record explicitly:
+
+- whether NaN/Inf/signed zero are excluded, generated, propagated, or transformed;
+- exact, `equal_nan`, infinity and signed-zero comparison policies;
+- per-variant reference/intermediate/accumulation precision, casts and rounding;
+- integer overflow and boolean representation;
+- whether reduction/atomic reordering is allowed and whether repeated runs require
+  bitwise equality.
+
+Do not claim NaN propagation, deterministic atomics, or a particular internal precision
+without an installed or applied basis. If the claim needs runtime evidence, leave it as
+a verification requirement/limitation rather than turning it into a Design fact.
+
+## 4. Cube capabilities and output paths
+
+Verified in installed `binary_ops.py::matmul`/`matmul_acc`,
+`creation_ops.py::zeros_acc`, and `memory_ops.py::copy`/`copy_in`/`copy_out`.
+
+- `matmul`/`matmul_acc` require 2-D LocalTensor operands. The checker accepts fp16,
+  bf16, fp32 and separately defined fp8 pairs. The accumulator is always fp32 in L0C.
+  Mandatory int8/int32/fp64 operands through this API contradict the installed checker;
+  mandatory non-fp32 L0C accumulation contradicts the accumulator contract.
+- Checker acceptance of fp8 does not establish end-to-end numerical or profile support.
+  If fp8 semantics are otherwise complete, synthesize only with the necessary capability
+  and early-probe limitations; lack of an example alone is not a contradiction.
+- `hf32=True` requires fp32 inputs on `matmul`/`matmul_acc`.
+- Cube-side bias is a 1-D BT tensor whose length is output N. Its loaded dtype consumes
+  BT capacity; fp16/bf16/fp32 bias is promoted inside mmad. This constraint applies only
+  when the Cube-side bias structure is selected.
+- `copy` supports `L1→L0A/L0B/BT`, `L0C→L1`, `L0C→UB`, `UB→L1`, and `UB→UB`.
+  `L1↔L1` and `L1→L0C` are not available. Every Cube operand therefore reaches
+  L0A/L0B through a legal path.
+- `copy_in` accepts UB, L1, L0A, L0B and BT. Direct L0A/L0B input can be split by the
+  compiler through implicit L1 staging; explicit L1 staging is available when the
+  structure needs control of transpose/reuse/buffering.
+- Masked `real_shape` loads into BT/L1/L0A/L0B are rejected by the installed verifier;
+  use true GM descriptors and the installed-legal static tile/padding path. Output
+  `copy_out` is available from UB and L0C, not L1/L0A/L0B.
+- `relu` supports UB and L0C and is the observed elementwise operation with L0C support;
+  other ordinary unary/binary/reduction operations default to UB. A UB operation on a
+  Cube result makes the complete structure mixed-pipe regardless of its label.
+
+### Distribution mechanisms
+
+Installed `DistribMode` and `cv_strategy` contracts include:
+
+- `SplitByM` for 2-D L0C→UB, with source M divisible by 2;
+- `SplitByN` for 2-D L0C→UB, with source N divisible by 32;
+- matching `JoinByM`/`JoinByN` UB→L1 reconstruction when data re-enters Cube;
+- `FullVec0`/`FullVec1` whole-tensor delivery to one Vector sub-block;
+- `cv_strategy(split)` accepting only SplitByM/SplitByN and rejecting manual `distrib=`
+  on transfers inside its managed region. This is a region/transfer interaction, not a
+  blanket prohibition on unrelated transfers.
+
+`cv_ratio` is expressible independently of route, but its structural benefit and
+sub-block indexing must be justified by the phase graph. Unsplit and single-sub-block
+structures remain legal alternatives when their ownership and UB budgets work.
+
+### Applied FixPipe restriction
+
+Task-1 `FACT-FIXPIPE` performed nine real fresh-cache JIT compile probes on the
+installed toolchain/current validated simulator profile. The observations were:
+
+- plain `SplitByM` and `SplitByN` L0C→UB copies compiled;
+- unsplit fused ReLU plus fp32→fp16 quantization compiled;
+- every tested `SplitByM` or `SplitByN` copy with fused ReLU, quantization, or both was
+  rejected before producing a kernel.
+
+All six restricted cases produced:
+
+```text
+error: 'asctile.copy_fixpipe' op cannot have relu/quantize and dual destination enabled at the same time
+error: failed to legalize operation 'asctile.copy_fixpipe' that was explicitly marked illegal
+```
+
+Therefore do **not** synthesize a SplitByM/SplitByN FixPipe copy that also fuses ReLU
+and/or output quantization on this installed toolchain. Use a plain split followed by
+separate legal UB ReLU/cast phases, a legal unsplit fused structure, or another
+installed-legal graph. This is not a blanket ban on splits, ReLU, quantization, or
+unsplit fusion independently. The evidence is compile-only: it proves neither runtime
+correctness nor NPU/profile portability. Port the combination to another toolchain or
+profile only as an assumption with an early compile plan.
+
+## 5. Legal routes and alternatives
+
+`cube_vector` means any complete operator structure using both pipes, including multiple
+kernels and Vector→Cube as well as Cube→Vector phases. When combining phases, prove the
+intermediate path (for example L0C→UB, then UB→L1/L0A/L0B) and every Split/Join or
+ownership constraint. An on-chip-only intermediate must never silently materialize in
+GM.
+
+For a contraction where Cube is forbidden, enumerate Vector multiply/reduction and
+partial-combine structures. Check their dtype/location/rank/extent/determinism rules and
+record the alternative even if the expected performance differs. Do not declare the
+request infeasible merely because the direct Cube API is disallowed. Conversely, when
+the user mandates a particular Cube API and dtype, a mathematically possible Vector
+alternative is not permission to ignore that mandatory clause.
+
+## 6. Proof standard for `infeasible`
+
+An infeasibility verdict requires all of the following:
+
+1. The user clause is complete and mandatory (or every allowed relaxation has been
+   enumerated).
+2. A specific installed API/platform fact directly contradicts that clause, with actual
+   source/signature/query context.
+3. Every semantics-preserving route permitted by the user is either contradicted by an
+   installed fact or excluded by the request itself.
+4. The report gives the smallest semantic relaxation that would unblock the request.
+
+Examples of direct contradictions include mandatory int8 operands through the installed
+Cube matmul API, mandatory non-fp32 L0C accumulation, a required masked load into a
+location whose verifier rejects it, a required unavailable residency transfer, or a
+spec-fixed split/alignment that no legal tile family can meet. In each case cite the
+actual installed rule rather than generalizing from a failed tile or absent example.
+
+These are **not** sufficient reasons: no worked example, no prior validation, an
+operator name not seen before, a non-current device profile by itself, a backend being
+unavailable, an uncertain compiler lowering, a first tile overflowing, or performance
+being unknown. Use a question, a legal alternative, an assumption/probe, or a later
+environment limitation as appropriate.
+
+## 7. Infeasibility report
+
+Emit this report instead of a brief only after the proof standard is met:
 
 ```markdown
 # Infeasibility report — <task id>
 
-- blocking constraint: <the exact platform/API rule that fails, quoting the
-  verified fact and its source file>
-- spec clause: <the part of the user's request that trips it>
-- smallest relaxation: <the minimal spec change that would unblock — e.g.
-  "allow fp32 accumulation output then cast", "bias via BT instead of UB",
-  "drop the masked-load requirement for Cube operands">
-- verification: <where the fact was checked in the installed package>
+- mandatory clause: <exact request clause that cannot be relaxed silently>
+- blocking constraint: <installed API/platform rule and relevant dtype/location/profile>
+- installed evidence: <actual source/signature/query and installed context>
+- alternatives examined: <every user-permitted route and its direct contradiction or exclusion>
+- smallest relaxation: <minimal semantic/API change that would unblock Design>
+- limitations: <facts not established; do not convert this into a hardware-wide claim>
 ```
 
-No brief, no route, no tile family accompanies an infeasibility report. If the user
-relaxes the spec, Design re-runs from step 1.
+No route, tile family, or partial brief accompanies the report. If the user relaxes the
+mandatory clause, restart semantic extraction and legal-route enumeration.
 
-## Quick verification checklist for the brief's §8
+## 8. Feasibility checklist for a complete brief
 
-Before writing `verdict: feasible`, confirm and quote:
+Before publishing `complete`, verify:
 
-- [ ] Every dtype in the spec is supported on the chosen route's ops (list the ops).
-- [ ] Every residency/transfer in §4 uses a supported `copy`/`copy_in`/`copy_out`
-      path (list the locations).
-- [ ] Every `real_shape`/`pad_value` in §7 is on a **UB/Auto** copy, never BT,
-      L1, L0A or L0B.
-- [ ] The `cube_vector` L0C→UB transfer mechanism is named and legal: a
-      `DistribMode` (`SplitByM` needs `base_m % 2 == 0`, `SplitByN` needs
-      `base_n % 32 == 0`, `FullVec*` needs none) or `distrib=None` unsplit —
-      and if a split is chosen its divisibility constraints can be met by the
-      tile family or mandated by the spec.
-- [ ] Accumulation is fp32 wherever L0C is involved.
-- [ ] `cv_ratio` ∈ {1, 2} (`CompileOptions.cv_ratio: Literal[1, 2]`; Ascend950PR_9599
-      has two vector sub-cores per cube sub-core). It sets `sub_block_num()` — the
-      active AIV sub-block count per AIC — and is accepted on any route
-      (expressibility). Recommendation: `2` is the default for `cube_vector` to
-      engage both AIVs and halve UB tiles via `SplitByM`/`SplitByN`/`cv_strategy`;
-      `1` is the default for `vector` and `cube`. `cv_ratio=2` on `cube` wastes an
-      AIV; `cv_ratio=1` on `cube_vector` forfeits the second AIV but remains
-      expressible (`distrib=None`); `cv_ratio=2` on pure `vector` is legal but
-      structurally unjustified (no L0C transfers to split — see the Vector path
-      section).
-- [ ] No `L1↔L1`, no GM store from L1/L0A/L0B, no masked Cube-operand load, no
-      standalone transpose on Cube memory in the structural plan.
-- [ ] Nothing in the brief hardcodes a core count or an exact tile size.
+- [ ] Every required operation, output and dtype has an installed-exposed legal
+      mechanism. Only its unresolved lowering/fusion/portability may remain a labelled
+      assumption, with a legal early-probe/backtrack plan.
+- [ ] Every residency/transfer and every intermediate uses an installed-supported path.
+- [ ] Multi-output tuples, mutability, initialization, returned mapping and mutable
+      snapshot/restore semantics are complete.
+- [ ] Exact integer/bool, per-task precision, NaN/Inf and determinism rules are not
+      replaced by generic floating-point assumptions.
+- [ ] Zero extents and empty-domain math have explicit outputs, access, launch, oracle
+      and measurement behavior.
+- [ ] Every `real_shape`/padding mechanism is legal for its location and every padding
+      value is the correct semantic identity.
+- [ ] Nested Cube M/N sub-tiles use exact logical loop limits or guards around the entire body
+      before any load/accumulator work, including `m_L1>base_m`, `n_L1>base_n`, partial/empty
+      trailing tiles, grid>1, and outer/inner K>1. A later zero-sized store is not a guard.
+- [ ] Mixed-pipe transfer mechanisms and divisibility constraints are named; the
+      applied FixPipe dual-destination restriction is respected.
+- [ ] Cube accumulation is fp32 wherever L0C is used, and architecture-dependent options
+      match the queried compilation architecture.
+- [ ] Tile/live-buffer constraints use queried active-profile capacities and no final
+      tile/grid values or hardcoded core counts appear.
+- [ ] Assumptions are distinguished from installed/applied facts and each compilable
+      uncertainty has an early compile probe with controls and fallback.
+- [ ] The requested execution fields remain separate, explicit backend choices are not
+      replaced, and unvalidated profile/backend limitations are not called supported
+      runtime results.

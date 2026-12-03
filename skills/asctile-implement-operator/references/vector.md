@@ -5,9 +5,9 @@ Facts carry provenance from the validated installed package (`pyasc-dev
 `global_tensor.py`, `range.py`, `reduction_ops.py`, `shape_ops.py`, `unary_ops.py`,
 and `runtime/compiler.py`. Recheck the installed package when it changes.
 
-**Production support in this MVP is exactly `vector_add_fp16`**: `out = a + b` with
-fp16 contiguous 1-D tensors. Other Vector facts below are retained as candidate
-practice for later validation, not as supported production recipes.
+These are installed Vector capabilities and applied facts, not an operator registry or a
+permission list. Use only the mechanisms required by the complete brief, and revalidate
+any dtype/shape/profile combination that the applied evidence does not cover.
 
 ## Route and GM ↔ UB data path
 
@@ -53,7 +53,7 @@ def elementwise(a_ptr: asctile.GlobalAddress, b_ptr: asctile.GlobalAddress,
         asctile.copy_out(a + b, out_gm, [offset], real_shape=[valid])
 ```
 
-On the host choose `block_num = min(Launcher.get_core_num(), ceildiv(n, tile))` (or a
+Inside `launch`, choose `block_num = min(Launcher.get_core_num(), ceildiv(n, tile))` (or a
 smaller positive, reported choice) and launch `elementwise[block_num](...)`. The kernel
 must use the launched `asctile.block_num()`, not that host value as a baked constant.
 For `out = a + b`, zero padding is neutral and only valid lanes are stored. A contiguous
@@ -63,8 +63,9 @@ same loop count.
 
 ## Exact tiling, grid, loops, and options
 
-- Query `get_platform_info(Platform.Ascend950PR_9599).ub_size` (253952 bytes on this
-  platform) and `Launcher.get_core_num()` at run time. A conservative initial elementwise
+- Query `get_platform_info(asctile.Platform(platform_name)).ub_size` for the brief-selected
+  active profile (253952 bytes on the validated `Ascend950PR_9599` profile) and
+  `Launcher.get_core_num()` at run time. A conservative initial elementwise
   budget is `tile * itemsize * live * uf <= ub_size - reserve`, where `live` includes all
   simultaneously live inputs, outputs, and temporaries. This is a sizing heuristic, not
   the acceptance check: compile and run `Launcher.check_memory_overflow` on actual
@@ -79,41 +80,113 @@ same loop count.
   and report the actual value. Use `gm_barrier=True` when iterations depend on prior GM
   writes; it prevents cross-iteration load/store reordering and is not a general tuning
   switch.
-- `vf_fusion` accepts 0/1/2 and is C310-only when enabled; installed default is 0. Use 1
-  as the initial Vector choice unless the brief/evidence says otherwise, and report what
-  was measured. Do not claim a universal performance win.
+- `vf_fusion` accepts 0/1/2, has installed default 0, and is C310-only when nonzero. Query the
+  selected compilation architecture and enable it only when the brief and actual compile/runtime
+  evidence justify that choice. Report the effective value; do not impose an enabled default or
+  claim a universal performance win.
 - `reuse_alloc` accepts 0/1/2 (default 0) and may reduce memory at a performance cost.
   Prefer shrinking tile/unroll first; if reuse is needed, pass the chosen option at that
   shape's call site and report it. JIT options may be supplied at the decorator or call
   site and are part of the compiled specialization.
-- Keep `cv_ratio=1` for pure Vector unless the complete brief explicitly justifies
-  another legal choice. The installed compiler accepts 1 or 2; 2 is not intrinsically
-  invalid, but there is no L0C transfer for `DistribMode`/`cv_strategy` to split on this
-  route.
+- Select and report `cv_ratio` from the complete brief and evidence. The installed default is 1
+  and the compiler accepts 1 or 2; neither value is a route-validity test. There is no L0C
+  transfer for `DistribMode`/`cv_strategy` to split on a pure-Vector route.
 - Record actual grid, tile shapes, loop order, `uf`, `vf_fusion`, `reuse_alloc`, L2 flags,
   `cv_ratio`, tail mechanism, and the complete `ConstExpr` set per variant. Runtime scalar
-  values do not by themselves create distinct JIT specializations; do not build harness
-  validity around a guessed cache-entry count.
+  values do not by themselves create distinct JIT specializations; do not build smoke or
+  Verify validity around a guessed cache-entry count.
 
-## Reduction, normalization, and shape correctness
+## Reduction, normalization, shape, and mutation correctness
 
-These are candidate-practice facts for future recipes, not a supported reduction or
-normalization implementation in this MVP.
+Apply these facts only when the brief selects the corresponding operation and its complete
+output/precision contract. An operation's presence here is neither mandatory nor sufficient
+evidence for an unprobed variant. Re-query the installed source/signature for each actual
+dtype/shape/architecture combination.
+
+### Reductions, identity pads, and multi-tile combine
 
 - Axis `reduce_sum` accepts int32/int64/fp32; scalar whole-tile sum accepts
   int64/fp16/fp32. Axis `reduce_max`/`reduce_min` accept int8/int16/int32/int64/fp16/
   bf16/fp32; their scalar paths exclude int8 and bf16. `reduce_prod` is fp32-only on the
-  axis path and has no scalar path. Promote fp16/bf16 accumulation to fp32 where the
-  selected API requires it; cast back as the output contract requires.
-- Pad with the consuming operation's identity: 0 for sum, `-inf` for max, `+inf` for min,
-  1 for product. If padded lanes enter other arithmetic, choose a value that also keeps
-  that arithmetic defined; never treat omitted padding as zero.
-- `keep_dims=True` retains reduced axes as size 1 for broadcasting; false squeezes them.
-  A no-axis reduction returns a scalar. Check the stored shape and broadcast axes against
-  the brief rather than relying on tolerance comparison to catch rank mistakes.
+  axis path and has no scalar path. Promote fp16/bf16 accumulation to fp32 only where the
+  selected API and task precision require it; cast as the output contract requires.
+- Pad with the consuming reduction's identity: sum 0, max `-inf`, min `+inf`, product 1.
+  This identity-padding rule also applies to each partial tile. If padded lanes enter other
+  arithmetic, choose a value that keeps that arithmetic defined and prevents padded NaN/Inf
+  from reaching a valid output; never rely on an omitted pad becoming zero.
+- `keep_dims=True` retains each reduced axis as size 1; false squeezes it. A no-axis
+  reduction returns a scalar where that operation exposes a scalar path. Record output rank,
+  store shape, broadcast axes, and the different axis/scalar API behavior explicitly.
 - `asctile.softmax` supports fp16/fp32, 1-D or 2-D, reducing the whole 1-D tile or each
-  2-D row. `layer_norm` supports fp16/bf16/fp32; `rms_norm` supports fp16/fp32. Use these
-  only when their shape/dtype semantics match the brief, and account for padded lanes.
-- Hoist invariant loads when the brief's dataflow permits. Keep immutable tile values and
-  live temporaries inside the UB budget. For each variant, prove coverage, boundary
-  extents, reduction shape, and numeric dtype before using ticks for any comparison.
+  2-D row; use it only when those installed shape/dtype semantics match the brief.
+- When a logical reduction exceeds one legal UB tile, implement partial tiles and an explicit
+  multi-tile combine. Preserve every real tail, use the correct identity for empty physical
+  lanes, and specify association/evaluation order, intermediate precision, owner of the final
+  combine, and whether deterministic or bitwise-repeatable results are required. Do not treat
+  a missing combine example as infeasibility or assume floating reassociation is permitted.
+
+### Multi-output normalization
+
+The installed contracts are:
+
+- `layer_norm(input, gamma, beta, epsilon, output_rstd=True)` requires both gamma and beta and
+  returns `(output, mean, rstd)` in that order by default. With `output_rstd=False`, the third
+  result is variance. Output has input shape/dtype; mean and rstd/variance are fp32, with shape
+  `[A]` for 2-D `[A,R]` input and `[1]` for 1-D input. Input/gamma/beta support fp16/bf16/fp32;
+  inputs rank above two are rejected. On C220, the installed docstring says `output_rstd` is
+  ignored and rstd is always returned, so an architecture-independent variance output requires
+  an explicit alternate graph or contradiction analysis.
+- `rms_norm(input, gamma, epsilon)` requires gamma and returns one normalized tensor with input
+  shape. Input and gamma support fp16/fp32 and rank is at most two.
+
+Map every result to its declared semantic output, GM destination, shape/dtype, and independent
+oracle; never discard mean/rstd/variance or confuse rstd with variance. Load gamma/beta at their
+true logical extents and account for padded lanes. The fused operation is optional when the brief
+permits a decomposed legal graph, but decomposition must preserve epsilon placement, precision,
+all outputs, and architecture-specific semantics.
+
+### Transpose, gather, scatter, and reindex
+
+- Standalone `transpose` supports only 2-D UB tensors, with both shape extents multiples of 16
+  for 2-/4-byte elements or 32 for 1-byte elements. A single-use transpose of a direct `copy_in`
+  result may fuse into data movement and supports 2-D/3-D/4-D forms without those standalone
+  shape restrictions. Restrict only the mechanism actually used; recompute permutation, result
+  shape, offsets, GM layout, and all consumers. Cube-specific transpose rules remain narrower.
+- `gather(src, offsets, dim, index, check_bounds=True, num_indices=None, pad_value=None)` gathers
+  GM subtensors using a rank-1 integer UB index. Trailing source dimensions must be static and
+  last-dimension gather is not implemented. With bounds checking, invalid indices produce
+  `pad_value`; without it, the caller must prove validity. `num_indices` limits real indices.
+  The UB result follows index/trailing-source dimensions, has source dtype, and aligns/pads its
+  last local dimension to 32 bytes. Distinguish that physical padding from semantic outputs.
+- `scatter(src, dim, index, dst, offsets, check_bounds=True, num_indices=None)` writes matching-
+  dtype UB subtensors to GM. Its index/rank/static-trailing-dimension restrictions parallel
+  gather; checked out-of-bounds writes are skipped and unchecked writes require a validity proof.
+  Duplicate-index ordering/final-winner semantics are not established by the signature. Preserve
+  the brief's required order or use a legal accumulation mechanism instead of assuming scatter
+  is deterministic or is an atomic sum.
+- `reindex(src, index)` gathers individual elements from a flattened UB source, returns source
+  dtype with index shape, and accepts integer indices of any rank. Prove every flattened index is
+  in range and distinguish this local operation from GM subtensor gather.
+
+### Atomics, in-place ownership, and determinism
+
+- `atomic_add`, `atomic_max`, and `atomic_min` take `(src, dst, offsets)`, accept
+  int16/int32/fp16/bf16/fp32, require matching source/destination dtypes, and relocate src to UB.
+  Prove offsets and destination extents. For duplicate indices, use the semantic atomic operation
+  rather than unordered scatter. Exact integer addition can be order-independent within the
+  declared overflow contract; floating addition and repeated atomics require an explicit ordering,
+  tolerance, and determinism decision rather than an assumption of bitwise stability.
+- Every in-place or accumulate contract identifies initial GM values and their owner, accumulator
+  initialization, reads before writes, write/duplicate ownership, alias rules, and the returned
+  semantic-output mapping. Initialize max/min/sum state from the mathematical identity only when
+  the brief's empty/domain semantics permit it. Snapshot and restore every mutable tensor before
+  repeated correctness/measurement launches, outside measured intervals, and compare each launch
+  with the original-state single-launch oracle.
+- Record whether repeated launches and multi-tile/atomic/reduction execution require bitwise
+  determinism or only task-approved comparison. Do not infer deterministic scheduling from a
+  sequential interpreter, a correct sample, or an installed API signature.
+
+Hoist invariant loads when the brief's dataflow permits. Keep immutable tile values, all auxiliary
+outputs, index tensors, mutable state, and live temporaries inside the queried active-profile UB
+budget. For each variant, prove coverage, boundary extents, output set/shape/dtype, ownership, and
+numeric/determinism semantics before using ticks for any comparison.
