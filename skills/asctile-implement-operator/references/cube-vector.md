@@ -2,9 +2,12 @@
 
 Use this file **together with** `cube.md`: that reference still owns the GM→L1→L0A/L0B
 operand path, fp32 L0C accumulation, K-loop, grid, memory checks, and Cube tail rules.
-This file owns the composition after a Cube result must also undergo real Vector work.
-For `cube_vector`, load exactly `cube.md + cube-vector.md`; **never load the full
-`vector.md` playbook**. The Vector rules needed by the mix are included below.
+This file owns composition before, between, and after Cube phases. For `cube_vector`, load
+`cube.md + cube-vector.md` first. Load `vector.md` **only when** a selected Vector phase uses a
+mechanism whose contract is **not covered** by this file—for example multi-output normalization,
+axis/scalar reduction details, gather/scatter/reindex, atomics, or standalone transpose. Record
+the uncovered mechanism and reason, then apply only the relevant Vector sections together with
+both mixed-route references; do not suppress facts needed for correctness.
 
 Facts carry provenance from the validated installed package (`pyasc-dev
 1.1.1.dev20261123081345`), principally
@@ -12,16 +15,20 @@ Facts carry provenance from the validated installed package (`pyasc-dev
 `runtime/compiler.py` and the installed CV-strategy diagnostics. Recheck them if the
 installed package changes.
 
-**Production support in this MVP is exactly `gemm_bias_relu_vector_fp16`** with
-manual `SplitByM` at `cv_ratio=2`. Other mix patterns, automatic `cv_strategy`,
-SplitByN, FullVec and carried-state material are candidate practice for later
-validation, not supported production recipes.
+These are installed composition capabilities and applied facts, not an operator registry
+or a permission list. Manual `SplitByM` at `cv_ratio=2` is one applied example. Automatic
+`cv_strategy`, SplitByN, FullVec, carried state, and multi-kernel phase graphs remain
+available when the brief selects them and the required compile/runtime evidence validates
+the actual mechanism.
 
 ## Route invariant and output boundary
 
-A `cube_vector` program performs the complete K reduction on the Cube unit and then
-executes the brief's required Vector work **in UB, in the same kernel/program**. For the
-MVP GEMM+bias+ReLU, the required path is:
+A `cube_vector` program uses both pipes exactly where its phase graph declares them. Every
+brief-mandated Cube contraction follows `cube.md`; every Vector operation executes in UB. Legal
+graphs include Vector→Cube prologues, Cube→Vector epilogues, Cube→Vector→Cube pipelines,
+parallel/interleaved phases, and one-kernel or multiple-kernel groupings with explicit ordering.
+A direct Cube output bypasses only an immediately required Vector consumer, not unrelated Vector
+work elsewhere in the graph. For one optional applied GEMM+bias+ReLU example, the path is:
 
 ```
 A/B: GM → L1 → L0A/L0B → fp32 L0C accumulator
@@ -39,8 +46,8 @@ choice, not the route-validity test.
 The local-copy boundaries are narrower than a free-form memory graph:
 
 - `L0C→UB` carries the completed fp32 result to Vector. `UB→GM copy_out` writes the
-  epilogue result. Direct `L0C→GM copy_out` bypasses Vector and is therefore not the MVP
-  epilogue path.
+  epilogue result. Direct `L0C→GM copy_out` bypasses Vector and is therefore invalid when
+  the brief requires a Vector epilogue.
 - For a later Cube phase, use `UB→L1`, then `L1→L0A/L0B`; there is no `L1→L0C` or
   L1↔L1 shortcut. `distrib` is not supported on UB→UB copies.
 - `SplitByM`/`SplitByN` apply only to L0C→UB. `JoinByM`/`JoinByN` apply only to UB→L1.
@@ -48,6 +55,25 @@ The local-copy boundaries are narrower than a free-form memory graph:
 - `FullVec0`/`FullVec1` are legal on L0C→UB and UB→L1 and deliver the whole tensor to
   the named Vector sub-block. Guard dependent Vector work/stores to that sub-block so the
   other AIV does not duplicate it.
+
+### Applied FixPipe split/fusion restriction
+
+Task-1 `FACT-FIXPIPE` completed nine real fresh-cache JIT compile probes on the installed
+toolchain/current validated simulator profile. Plain SplitByM and SplitByN L0C→UB copies and an
+unsplit fused ReLU+fp32→fp16 quantization control compiled. All six tested SplitByM/SplitByN
+copies with fused ReLU, quantization, or both were rejected before kernel creation with:
+
+```text
+error: 'asctile.copy_fixpipe' op cannot have relu/quantize and dual destination enabled at the same time
+error: failed to legalize operation 'asctile.copy_fixpipe' that was explicitly marked illegal
+```
+
+Therefore, in that recorded context, do not combine a SplitByM/SplitByN transfer with fused
+ReLU and/or output quantization. Preserve the phase graph with a plain split followed by separate
+legal UB operations/casts, use a legal unsplit fused path, or select another installed-legal
+alternative. This is not a ban on splits, ReLU, quantization, or unsplit fusion independently.
+The evidence is compile-only, not runtime correctness or NPU/profile portability. Another profile
+or toolchain requires a fresh assumption/early compile probe rather than a universal gate.
 
 ## `cv_ratio` and same-task sub-block mapping
 
@@ -85,13 +111,13 @@ The installed interpreter executes blocks/sub-blocks sequentially and makes its
 `cv_strategy` override a no-op. It can help arithmetic debugging, but sequential
 interpreter output is not evidence of parallel split/join synchronization or performance.
 Do not import old blanket simulator core-count/deadlock restrictions from legacy notes;
-use the frozen environment and actual compile/runtime evidence for the selected launch.
+use the recorded environment and actual compile/runtime evidence for the selected launch.
 
 ## Manual `DistribMode` versus a CV strategy
 
 ### Manual `distrib=` on local `copy`
 
-This is the controllable form and the recommended MVP form when a split tail store needs
+This is the controllable form and the applicable choice when a split tail store needs
 `real_shape`:
 
 - `SplitByM`: 2-D source, M divisible by **2**, result `[M/2,N]`.
@@ -106,11 +132,11 @@ This is the controllable form and the recommended MVP form when a split tail sto
   unsplit choice at `cv_ratio=1`; at `cv_ratio=2`, do not mistake it for single-AIV
   selection or for disjoint ownership.
 
-### Automatic `with asctile.cv_strategy(split)` — candidate practice only
+### Automatic `with asctile.cv_strategy(split)` — applied constraints
 
-The following facts explain the platform contract and preserve real developer
-experience, but automatic CV is not a selectable production recipe in this MVP.
-The region accepts **only** `SplitByM` or `SplitByN` and is intended for `cv_ratio=2`.
+The following facts explain the platform contract and preserve applied developer evidence;
+automatic CV still requires validation for the selected structure. The region accepts
+**only** `SplitByM` or `SplitByN` and is intended for `cv_ratio=2`.
 `FullVec*` and `JoinBy*` are not accepted as the region argument. Mark the L0C→UB copy and
 its dependent UB operations; the compiler splits the copy, propagates the split through
 supported elementwise/reduction/reshape/broadcast operations, adds the matching Join to a
@@ -139,11 +165,11 @@ The installed implementation resolves several contradictory legacy claims as fol
    materialize the full-shape UB tile before combining it with the CV result; do not assume
    a bare 1-D bias will be reinterpreted independently per half.
 
-For this MVP, choose one coherent style for the epilogue dependency chain. Manual and CV
-are alternatives, not two annotations to stack on one copy. More involved independent
-regions are outside the MVP and require their own compile evidence.
+For one implementation, choose one coherent style for each epilogue dependency chain.
+Manual and CV are alternatives, not two annotations to stack on one copy. More involved
+independent regions require their own compile evidence.
 
-## Canonical manual MVP epilogue and tail stores
+## Applied manual epilogue and tail-store example
 
 After `cube.md`'s complete K reduction has produced `acc` as fp32 `[base_m,base_n]` in
 L0C, the following core pattern uses both AIVs and keeps bias/ReLU on Vector. It assumes
@@ -181,17 +207,19 @@ guard an empty column half.
 A CV-strategy epilogue is simpler only when no split store needs clamping: pre-stage the
 bias as fp32 broadcast to the **full** `[base_m,base_n]` UB shape, use a plain L0C→UB copy
 inside the region (no `distrib`), apply add→ReLU→cast, and store at `[m_off,n_off]` with no
-`real_shape`. The frozen tail shape makes the manual pattern above the safer uniform MVP
-choice; do not silently drop its output clamp to make CV strategy accepted.
+`real_shape`. A clamped split tail makes the manual pattern above the safer uniform choice;
+do not silently drop its output clamp to make CV strategy accepted.
 
 ## Vector numerics, UB shapes, and budgets
 
-- Preserve the Cube result in **fp32** on L0C→UB. Convert fp16 bias to fp32, perform
-  `acc + bias` and then ReLU in fp32, and cast once to the required fp16 GM dtype after
-  ReLU. This matches the MVP reference order; an early fp16 cast is a different numeric
-  choice and needs explicit justification against the tolerance.
-- `asctile.relu` supports fp16/fp32 in UB. Use it on the UB result after the bias add.
-  Although it also supports L0C, that L0C form is not the required Vector epilogue.
+- For the applied fp16 GEMM+bias+ReLU numeric contract, preserve the Cube result in
+  **fp32** on L0C→UB, convert fp16 bias to fp32, perform `acc + bias` and then ReLU in
+  fp32, and cast once to the required fp16 GM dtype after ReLU. An early fp16 cast is a
+  different numeric choice and needs explicit brief/tolerance justification. Other briefs
+  retain their own per-output evaluation and cast rules.
+- `asctile.relu` supports fp16/fp32 in UB. When the brief selects ReLU after an additive
+  operand, execute it on that declared UB result; no bias or activation is required otherwise.
+  Although ReLU also supports L0C, that L0C form does not satisfy a required Vector phase.
 - A per-column 1-D bias may be loaded into UB directly. For **manual** SplitByM, broadcast
   it to `[half_m,base_n]` on each AIV; for manual SplitByN, load each half at its own bias
   offset and broadcast to `[base_m,half_n]`. Do not broadcast a full result tile and then
@@ -202,16 +230,18 @@ choice; do not silently drop its output clamp to make CV strategy accepted.
 - Rank-2+ UB GM loads/stores require the last local dimension aligned to **32 bytes**
   (16 fp16 or 8 fp32 elements); this is distinct from SplitByN's 32-element constraint.
   `real_shape` rank must equal the local rank and no extent may exceed the local shape.
-- UB is **253952 bytes**. Count all simultaneously live per-AIV tiles: the split/full
-  accumulator, bias and broadcast tile, add/ReLU/cast intermediates, and any carried state.
-  A Split reduces UB footprint only for tensors actually represented at the split shape.
+- Query UB capacity for the selected active profile; **253952 bytes** is only the validated
+  Ascend950PR_9599 example. Count all simultaneously live per-AIV tiles: the split/full
+  accumulator, every Vector operand/broadcast, live operation/cast intermediates, and any carried
+  state. A Split reduces UB footprint only for tensors actually represented at the split shape.
   Compiler consumption plus `Launcher.check_memory_overflow`, for every variant, is
   authoritative; reduce tile/live-buffer choices rather than declaring structural failure
   from one overflow.
 
 ## Split/Join and carried-state concepts
 
-The frozen GEMM+bias+ReLU needs no carried state. When another mix brief does need it:
+A GEMM+bias+ReLU structure without recurrence needs no carried state. When a mix brief
+does need it:
 
 - Keep a loop-carried Vector accumulator/state explicitly in UB, normally fp32 where its
   numeric role requires it, and include it in the live UB budget for the whole loop.
@@ -233,16 +263,18 @@ These are composition rules only; they do not change `cube.md`'s fp32 L0C
 
 ## Configuration report and handoff
 
-For each variant, add to the Cube `CONFIG`/`RESULT.md` fields:
+For each variant, add these fields to `CONFIG.json` when they are Implement-owned values,
+and preserve the complete effective mechanism description in smoke/handoff evidence:
 
 - actual `cv_ratio`, inferred/explicit `KernelType`, and the mechanism used:
   `manual_distrib`, `cv_strategy`, or `unsplit`;
 - every actual `DistribMode`, Split/Join axis and source/result shapes, plus any `FullVec*`
   selector and its guard;
 - logical task mapping (`block_idx()/sub_block_num()`), grid, and the per-sub-block GM
-  output/bias origin equations;
-- the L0C→UB and (if present) UB→L1 path, bias GM→UB staging, broadcast shape, where add,
-  ReLU, and final cast execute, and their dtypes;
+  output/indexed-operand origin equations;
+- every declared phase edge, including L0C→UB, GM↔UB, and (if present) UB→L1; Vector operand
+  staging/broadcast shapes; where each declared Vector operation and final cast execute; and
+  their dtypes;
 - UB load/store alignment, padding, per-sub-block `real_shape`/empty-store guard, and the
   reason a CV-managed store has no `real_shape`;
 - Vector tile/live-buffer/working-set facts, carried-state layout if any, and all actual
@@ -252,7 +284,7 @@ A wrong offset, broadcast, dtype order, illegal local strategy combination, or t
 is a local defect: preserve the smallest failing variant, exact command/cache/config, and
 log for Implement. Evidence that the brief's fixed distribution/dataflow cannot express a
 legal epilogue is structural: Design reissues the complete brief and Implement synchronizes
-both kernel and canonical harness before fresh Verify. A brief that mandates CV strategy
+`operator.py` and `CONFIG.json` before fresh Verify. A brief that mandates CV strategy
 for every variant **and** forbids the manual alternative while requiring clamped split
 stores is structurally contradictory; a candidate merely using CV `real_shape` when the
 brief permits manual distribution is a local implementation error.

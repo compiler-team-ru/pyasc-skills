@@ -1,255 +1,352 @@
 ---
 name: asctile-verify-operator
-description: Use when a complete AscTile design brief and candidate algorithm file exist and must be judged — validating the verification oracle, running the protocol's compile/runtime/correctness/tick sequence, applying the route checklist, classifying outcomes and defects, and owning the final Deliver report. Final stage of the Design → Implement → Verify pipeline. Not for writing or patching kernels or harnesses; invalid verification must never trigger implementation changes.
-compatibility: Requires the installed pyasc package (`from asc.experimental import asctile`), CANN toolkit environment, Torch host backend and the Ascend950PR_9599 simulator. Plain Python only — no pytest, no conftest.py, no pyasc checkout.
+description: Use when a complete AscTile design brief and operator.py + CONFIG.json candidate exist and must be judged — generating the independent per-run driver/oracle, validating verification itself, running the requested compile/runtime/correctness/measurement sequence on the selected simulator or NPU backend, applying the route checklist, classifying independent outcome axes and scoped results, and owning the final Deliver report. Final stage of the Design → Implement → Verify pipeline. Not for writing or patching candidate kernels or configuration; invalid verification must never trigger implementation changes.
+compatibility: Requires the installed pyasc package (`from asc.experimental import asctile`) and the CANN/runtime capabilities selected by the brief. Host backend, tensor residency, device profile, and execution backend are independent brief/execution choices. The Ascend950PR_9599 simulator is the currently validated execution profile, not a universal activation gate; the NPU procedure is provisional until accepted. Plain Python only — no pytest, no conftest.py, no pyasc checkout.
 ---
 
 # AscTile: Verify Operator
 
 ## Overview
 
-Verify consumes a complete design brief and an unmodified candidate, independently checks
-correctness against the **brief's reference**, executes the Model protocol, applies the
-route checklist, classifies each variant, and owns Deliver. Verify never edits kernel or
-harness code. Local defects return to Implement; structural defects return to Design for
-a complete brief reissue, after which Implement synchronizes kernel and harness.
+Verify consumes a complete design brief and an unmodified `operator.py + CONFIG.json`
+candidate. It generates an independent per-run driver and oracle from its canonical recipe,
+checks every semantic output against the brief's reference, executes only the selected
+backend, applies the route checklist, classifies each variant on independent axes, and owns
+Deliver. Verify never edits candidate code/configuration or the brief. Local candidate defects
+return to Implement; structural or brief-contract defects return to Design for a complete
+brief reissue, after which Implement synchronizes the candidate.
+
+Implement smoke is diagnostic only. Authoritative Verify uses newly generated run-local
+sources and evidence, never the smoke driver, a candidate self-report, or candidate-created
+measurements. Verify authors RESULT separately from driver execution and publishes it through
+the canonical STATE transaction.
 
 ## Entry Preconditions
 
 Require all of the following before judging the candidate:
 
-- the original task and a complete, feasible brief with concrete Design sections 1–10,
-  especially exact variants/tensors/boundaries and correctness formula, comparison method
-  and tolerances;
-- the exact brief-selected algorithm file (production: `vector_add.py`, `gemm.py`, or
-  `gemm_bias_relu.py`; evaluation-only: the candidate-specific `artifact_file`) containing
-  kernel, `launch` and `main`, with no sibling candidate modules and no runtime
-  dependencies beyond the installed environment;
-- the user's currently configured installed-package/CANN/simulator environment and
-  isolated execution mode.
+- the original task and a complete, feasible brief with concrete semantics, variants,
+  tensors, output mapping, mutability/aliasing, zero-extent and other boundary behavior,
+  deterministic inputs, independent reference, per-output comparison/determinism rules,
+  requested execution, verification scope, and measurement terms;
+- the self-contained `operator.py + CONFIG.json` candidate with the exact keyword-only
+  `launch` boundary, no sibling candidate imports, and no runtime dependencies beyond the
+  installed environment selected by the brief;
+- the user's configured installed-package/CANN/backend environment and the isolated
+  execution/profiling capabilities required by the selected backend;
+- Implement's candidate-ready or other canonical STATE handoff and matching content hashes.
+  Smoke evidence may guide reproduction but never substitutes for independent evidence.
 
-An absent/incomplete brief returns to Design; an absent candidate returns to Implement.
-Only Implement-owned numerical/open items may remain deferred. Do not fill gaps by
-inferring intent from candidate code.
+An absent/incomplete brief returns to Design; an absent candidate returns to Implement. Do not
+fill semantic gaps by inferring intent from candidate code. An unavailable backend is an
+environment capability outcome, not `out_of_scope`, a candidate defect, or permission to fall
+back.
 
-An evaluation-only candidate brief is accepted only when the user explicitly requested
-validation. Its result is promotion evidence, not a supported public template.
+## STATE entry and ownership
 
-## Route → References
+Before verification, classification, retry, delivery, or repair, load
+[the canonical STATE contract](references/state.md), shipped as
+`skills/asctile-verify-operator/references/state.md`. Reconcile pending publication,
+current-result/report integrity, overlays, and orphaned records exactly as specified there.
+`STATE.json` is the only routing authority; Verify does not give top-level RESULT or report
+files independent routing votes and does not duplicate their precedence rules here.
 
-Load exactly the brief's route row plus the shared simulator reference. These are
-one-level direct reads; do not inspect another route's checklist.
+Verify owns the canonical driver/oracle recipe, independent run evidence, authoritative
+RESULT/current_result publication, STATE/report repair, and Verify-authored report bodies
+under `runs/reports/`. It never repairs `operator.py`, `CONFIG.json`, or `brief.md`; typed
+Implement/Design repair and all successor writes follow the canonical staged transaction.
 
-| Route | Load | Do not load |
+## Route and backend references
+
+Load exactly the brief's route row, the
+[canonical driver/oracle recipe](references/harness.md), and the reference for the selected
+execution backend: [simulator](references/simulator.md) or
+[provisional NPU](references/npu.md). These are direct reads; do not inspect another route's
+checklist. Never substitute simulator evidence for an NPU request or NPU evidence for a
+simulator request.
+
+| Route | Route references | Backend references |
 |---|---|---|
-| `vector` | [references/vector.md](references/vector.md) + [references/simulator.md](references/simulator.md) | `cube.md`, `cube-vector.md` |
-| `cube` | [references/cube.md](references/cube.md) + [references/simulator.md](references/simulator.md) | `vector.md`, `cube-vector.md` |
-| `cube_vector` | [references/cube.md](references/cube.md) + [references/cube-vector.md](references/cube-vector.md) + [references/simulator.md](references/simulator.md) | `vector.md` |
+| `vector` | [references/vector.md](references/vector.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md` |
+| `cube` | [references/cube.md](references/cube.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md` |
+| `cube_vector` | [references/cube.md](references/cube.md) + [references/cube-vector.md](references/cube-vector.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md`; do not load the full `vector.md` playbook |
+
+Backend references supply installed preflight, launch synchronization, memory/residency,
+output-capture, and metric mechanics. They do not create a candidate driver, candidate variant
+selector, candidate RESULT/STATE write, universal sample count, or second routing procedure.
+
+## Backend selection matrix
+
+Apply this matrix before generating an authoritative run. Availability means the actual
+installed runtime, selected device profile, host integration, and required metric capability
+pass preflight. Validated means the backend/profile procedure has accepted evidence for the
+requested kind of result; availability alone is not validation.
+
+| Request and actual capability | Selection and permitted outcome |
+|---|---|
+| **Explicit choice: simulator or NPU** | Select only that backend. If it is unavailable, publish `environment_failed` **without fallback**, preserve the exact resume state, and emit no substituted result or ticks. |
+| No explicit choice; exactly one validated backend is available | select that backend and retain its explicit execution identity. An available-but-unvalidated backend does not satisfy this row. |
+| Both validated backends available; correctness scope | Default to simulator. An explicit NPU request still takes precedence. |
+| Both backends available; performance scope | Default to NPU only when the NPU protocol is validated. Otherwise select simulator with an explicit **simulator-relative limitation**, never an NPU or hardware-performance claim. |
+| NPU is available but unvalidated | Permit only an explicitly marked `validation_only` run. It is **not a supported PASS** and does not establish backend support. Authoritative performance requires protocol acceptance; a limited validation-only outcome instead requires separate user consent and remains `scope=validation_only`, never `scope=performance`. |
+| No validated runtime is available | Use only a pre-authorized compile-only limited outcome when compilation itself is available; otherwise publish `environment_failed`. An unvalidated NPU validation run does not silently satisfy correctness or performance delivery. |
+
+Record the requested and effective backend, profile/architecture, host backend, tensor
+residency, device ID, availability, validation status, and limitation in run evidence and
+`STATE.execution`. The backend fixed in `STATE.execution` never changes within a run, retry,
+comparison, or future A/B/Tune ledger. Simulator and NPU evidence and metrics are never mixed,
+converted, or aggregated. Cross-backend performance comparison is forbidden.
+
+On the current evaluation host, NPU acceptance is `not_run`; an unavailable or unexecuted NPU
+is never PASS. This host fact does not deactivate generic Design or create a product-scope
+refusal.
 
 ## Procedure
 
-Perform these gates **in order**. A failed validity gate cannot generate an
+Perform these gates **in order**. A failed verification-validity gate cannot generate an
 implementation backtrack.
 
 ### 1. Verification validity precedes backtracking
 
-Establish an independent oracle from the original task and Design brief, not from the
-candidate's `RESULT.md`, printed `PASS`, or baseline behavior. Check:
+Generate the immutable run-local `verify_driver.py` and `verify_oracle.py` from
+[references/harness.md](references/harness.md). Establish the oracle from the original request
+and machine-readable Design brief, not from candidate output, printed `PASS`, smoke evidence,
+implementation intermediates, or a baseline. Check:
 
-- exact math/reference string, input dtypes/shapes/layouts, Torch seed and operand draw
-  order, fp32 computation/final cast, comparison method and tolerances;
-- true GM boundary rules and every frozen variant, including its tail case;
-- verifier environment, commands, cache state and protocol sequence against
-  `simulator.md`; complete logs with nonzero failures preserved;
-- candidate artifact layout and whether its executable harness actually implements that
-  same oracle and protocol rather than merely printing the required labels.
+- exact math/reference, every semantic output and alias, input dtypes/shapes/layouts,
+  deterministic generator/seed/operand draw order, per-output and per-variant evaluation
+  precision/evaluation order/intermediate and final casts, comparison method, NaN/Inf and
+  signed-zero policy, tolerances, and determinism;
+- true logical boundaries, zero extents versus nonempty empty-domain identities, every mutable
+  output guard, initial snapshots/restores, zero-launch no-access behavior, and every declared
+  variant including tails and special cases. For each declared `new_output`, the generated driver
+  owns allocation and 64-byte-per-side guards and passes the payload in `inputs`; guard settings
+  and evidence remain Verify-owned and outside candidate CONFIG/bookkeeping;
+- verifier environment, exact driver CLI, separate submission/variant processes, cache state,
+  outer/effective environment records, toolchain identity, selected backend procedure, and
+  metric scope;
+- candidate artifact layout, effective configuration merge, unique module import, arbitrary
+  CWD independence, and whether the run-local driver actually computes the brief's oracle and
+  captures evidence rather than printing labels.
 
-If **Verify's** reference, environment, procedure or evidence is wrong/incomplete, mark
-only the verification attempt invalid, discard its verdict and ticks, and correct/re-run
-the verification. Do not send a defect or change implementation. If the brief contradicts
-the original task, return that contract defect to Design without touching the candidate.
-Once the independent verification is valid, a candidate harness that violates the
-artifact/oracle/protocol contract is `invalid_submission`; return its host defect to
-Implement without editing it.
+If **Verify's** reference, generated driver, oracle, environment, backend procedure, or
+evidence is wrong or incomplete, mark only that verification attempt invalid, discard its
+verdict and measurements, and correct or rerun verification. A noncanonical Verify
+driver/oracle is `verify_retry` with no code change. If the brief contradicts the original
+request, return that contract defect to Design without touching the candidate. Once independent
+verification is valid, candidate route substitution, an illegal artifact/launch/output/config
+contract, candidate-owned authoritative measurement, or candidate tampering is
+`invalid_submission` and returns the corresponding local/host defect to Implement.
 
-### 2. Audit structure and configuration
+### 2. Audit structure and configuration generically
 
-Apply only the loaded route checklist. Read kernel and host source, compare actual launch
-and loop structure with `CONFIG`/`RESULT.md`, and prove coverage, legal residency, memory
-capacity, tail extents and numeric semantics. A numerically passing output does not erase
-an out-of-bounds access or route violation. Record mismatches before running performance
-comparisons.
+Apply only the loaded route checklist to the mechanisms selected by the brief. Read kernel and
+host source, compare actual launch and loop structure with `CONFIG.json` and run evidence, and
+prove coverage, legal residency, memory capacity, real extents, mutation semantics, and numeric
+outputs. Do not require a prior operator example, a historical fixed template, a fixed epilogue,
+or a specific operator name. A numerically passing output does not erase route substitution,
+out-of-bounds access, hidden mutation, or configuration disagreement.
 
-The candidate must have the complete kernel→launch→main call-return contract: `launch`
-accepts runtime tensors/scalars/options, prepares output, selects tiling/grid/core count
-and compile/runtime parameters, performs every JIT launch and returns the result. `main`
-orchestrates environment/variants/input/reference/guards/measurements/reporting and calls
-`launch`. A direct JIT launch outside `launch` is a structure defect.
+The candidate has exactly one keyword-only call boundary:
 
-### 3. Run the protocol per variant
+```python
+def launch(
+    *,
+    inputs: Mapping[str, Any],
+    config: Mapping[str, Any],
+    variant: str,
+) -> Mapping[str, Any]:
+    ...
+```
 
-Follow `simulator.md` exactly:
+`config` is the driver's full effective mapping and `inputs` includes driver-supplied
+`new_output` targets in addition to named runtime inputs. The return contains exactly every
+declared semantic output, including auxiliary and in-place mutations. The candidate must fill
+and return the identical supplied new-output tensors; a candidate-owned replacement or new
+allocation is `invalid_submission`. Existing in-place/accumulated inputs are restored, not
+replaced. Zero-launch outputs retain their exact declared empty driver-supplied storage.
+Multi-kernel, multi-launch, multi-output, in-place/accumulate, and zero-launch implementations
+use this same contract. Every JIT launch is inside `launch`; a direct launch elsewhere,
+protocol-facing candidate entrypoint, candidate-owned authoritative measurement, or RESULT/STATE
+write is `invalid_submission`. The candidate has no sibling candidate imports and no
+task/brief/run/report bookkeeping. Audit also forbids `asctile.set_platform`, environment
+mutation (including `os.environ` writes), and backend/profile selection inside `operator.py`.
+The driver rechecks the effective backend/profile after every launch before accepting evidence.
 
-1. In a separate process with a fresh cache, run `PYASC_DRY_RUN=1`; require real
-   compilation, the compiled specialization's six-bank memory check and unchanged full
-   output storage. Compilation or memory failure is `compile_failed` when the submission
-   itself is otherwise valid.
-2. In a separate runtime process, require explicit Model/9599 platform and environment
-   facts, exact input generation, one synchronized warmup, correctness against the Design
-   reference at its tolerances and bit-identical 64-byte output guards on both sides.
-   A launched numerical/guard failure is `incorrect`; a crash, hang or unavailable tick
-   after successful compilation is `run_failed`.
-3. Only after correctness passes, collect five synchronized tick samples with identical
-   tensors/kernel/grid/options, positive deltas and raw start/end/delta plus summary.
-   Repeat the complete runtime pass in a second independent process. Both must be correct,
-   with five measurements and medians within ±1 tick. If a valid environment/procedure
-   does not yield the required reproducible tick result, classify that measurement
-   failure `run_failed`, retain the reproducibility concern and never average deviations
-   away.
-4. Preserve each invocation and failure. Do not silently retry, edit tolerances, repair
-   source or report ticks for an incorrect variant. A protocol/artifact violation is
-   `invalid_submission`; missing proven environment is an environment deviation, not a
-   candidate performance result.
+### 3. Run the canonical protocol per variant
 
-### 4. Classify outcome and backtrack
+Follow [references/harness.md](references/harness.md) and only the selected backend reference:
 
-Assign exactly one protocol outcome to each variant: `correct`, `incorrect`,
-`compile_failed`, `run_failed` or `invalid_submission`. `correct` requires every check
-and reproducibility requirement, not just a printed `CORRECTNESS PASS`.
+1. For each submission/variant, create fresh immutable run sources and invoke the exact CLI in
+   a separate process with the deterministic environment gate. Use intentional dry-run only
+   for the fresh-cache compile-only invocation. Require real compilation and active-profile
+   memory checks where applicable, with unchanged full storage for every mutable output.
+   Candidate-caused compilation failure is `compile=failed`; a Verify-generated driver failure
+   is invalid verification, not a candidate compile defect.
+2. In each required runtime process, establish the requested backend/profile, host backend,
+   tensor residency, and environment facts independently. The **Verify-generated driver**
+   generates the inputs and independent reference, allocates every declared `new_output` with
+   64-byte-per-side dtype-derived guards, and passes each payload in `inputs` under its output
+   name. It invokes `launch`, synchronizes/captures, rechecks effective backend/profile after
+   every launch, reads simulator ticks or the NPU profiler itself, and writes hash-bound evidence.
+   Candidate self-PASS, candidate-reported ticks, profiler values, or timing files are never
+   authority.
+3. Before every warmup and every measured launch, restore every mutable tensor from the
+   driver's declared initial snapshot outside the measured interval. The oracle always computes
+   single-launch semantics from that original state. After interval completion and before
+   restoration, capture and check the warmup and every measured output, dtype, shape, and guard.
+   Zero-launch cases require no task or tensor storage access and have measurement
+   `not_applicable`.
+4. Only after correctness passes, collect measurement under the brief's explicit metric/scope,
+   warmup/sample/repeat/process/cache/synchronization/noise/retry rules. Multi-launch metrics
+   never silently select the first kernel. Keep compile, execution, correctness, measurement,
+   and comparison separate. Correctness remains `pass` when measurement is unavailable, failed,
+   or inconclusive.
+5. Preserve every invocation and failure. Do not silently retry, edit tolerances, repair source,
+   average deviations away, discard inconvenient samples, or report a metric for an incorrect
+   variant. Repeat artifact-contract runs from an arbitrary CWD outside task/submission/run
+   roots. Never execute a smoke driver as the authoritative run driver.
 
-For a validly observed failure, classify the defect first. Before routing to the selected
-owner, read the persisted counters `local_strikes`, `structural_reissues`, and
-`uncertain_reductions` from `RESULT.md`/`DEFECT_REPORT.md` and check the cap for that
-specific transition. Another local handoff is forbidden once `local_strikes >= 2`; a
-structural reissue is permitted only while `structural_reissues < 2`; another uncertain
-reduction is permitted only while `uncertain_reductions < 2`. If the transition would
-exceed its cap, do not route back to work: publish `status=stopped` first, then supersede
-and archive every active defect. An uncertain reduction is one concrete attempt to reduce
-the reproducer and re-check verification validity.
+### 4. Attribute execution and measurement failures independently
 
-The counters are initialized to 0 and required on every RESULT/defect report and on every
-brief/reissue, so they survive the structural handoff. Implement increments
-`local_strikes` after each same-signature failed local hypothesis and resets it when the
-signature changes or a new `ready_for_verify` RESULT is produced. Design increments
-`structural_reissues` on each permitted reissue and records it in the new brief. Verify
-increments `uncertain_reductions` after each reduction attempt and resets it after
-successful classification; the uncertain cap applies per uncertain episode, not as a
-hidden per-task reset. Counters reset only on explicit terminal reopen with a new brief
-revision, except for the signature-change/local-success resets and the uncertain-episode
-classification reset just stated.
+Use the first validly established failure and preserve its raw evidence:
 
-After classification and the cap gate:
+| Condition | Independent axes and route |
+|---|---|
+| Candidate-caused launch failure on warmup or a measured launch | `execution=failed`; correctness is `not_checked` if no output exists or `fail` for a demonstrated wrong output. If no valid metric exists, measurement is `not_applicable`. Route the candidate defect to Implement; **never reclassify** it as `measurement=failed` or `measurement=inconclusive`. |
+| Launch completes but an incorrect measured output or guard is observed | `execution=pass`, `correctness=fail`, no performance result, and no measurement noise rationale. Preserve that repetition and route the candidate defect. |
+| Verify-owned tick/profiler collector or aggregation procedure fails | `measurement=failed` when launch/output correctness was independently established; otherwise do not invent correctness. Invalid Verify procedure → `verify_retry`, not Implement. |
+| Required measurement capability is absent after correctness was established | `measurement=unavailable`, retain `correctness=pass`, and apply the scoped retry/exhaustion matrix. A backend unavailable before authoritative execution instead follows `environment_failed`. |
+| Valid samples fail the brief's noise/dispersion/reproducibility rule, including host contention | `measurement=inconclusive`, retain `correctness=pass`; this is **not a candidate defect**. Retry only measurement under the task contract with exact resume state. |
 
-- **local → Implement:** a concrete kernel/host/configuration error fixable without
-  changing the brief. Return a reproducible report containing `defect_id`,
-  `status=active`, allowed `next_owner=implement`, task/variant, brief/protocol revisions,
-  `candidate_sha256`, counters `local_strikes`, `structural_reissues`,
-  `uncertain_reductions`, exact command/environment/cache, minimal case, first error and log,
-  actual config, expected-vs-observed evidence and attempted fixes if supplied.
-- **structural → Design:** evidence that no legal implementation can satisfy the brief's
-  route/dataflow/residency/fusion/boundary structure. Name the failed structural field
-  and installed-package/platform evidence. When the evidence came from Implement, Verify
-  writes the current `needs_design` or `needs_implement` RESULT **first**, then
-  supersedes/archives the incoming `next_owner=verify` report. This prevents both a Verify
-  loop and a crash window: before the RESULT exists, the still-active report selects Verify
-  again. Design reissues the complete brief
-  and re-derives dependents; Implement then synchronizes both kernel and canonical harness
-  before a fresh Verify run.
-- **uncertain → Verify triage:** reduce the reproducer and check verification validity
-  again before choosing an owner. Never guess structural from a tile overflow or local
-  from a wrong route.
+A candidate-caused launch failure is never hidden by later candidate-printed PASS or ticks.
+Conversely, a valid candidate with noisy measurement is not sent to Implement merely for being
+slow or noisy.
 
-No defect classification authorizes Verify to patch the candidate. An invalid verification
-never enters this backtrack process. Implement-originated structural evidence always goes
-Implement → Verify for classification → Design; never shortcut that hop.
+### 5. Outcome axes and scoped delivery
 
-A valid candidate-caused launch failure before a correct result returns to Implement as a
-local defect. A crash in a second runtime process is classified the same way when it is
-candidate-caused; if the harness/protocol itself is invalid, it is `invalid_submission`.
-A measurement failure after correct output (including unavailable or non-reproducible
-ticks) is terminal `stopped`: no candidate edit and no speedup. Invalid environment/oracle
-never produces an implementation request.
+Authoritative RESULT/evidence uses exactly these axis values, with no `run_failed` or combined
+correctness/performance status:
+
+| Axis | Allowed values |
+|---|---|
+| `submission` | `valid`, `invalid_submission`, `not_checked` |
+| `compile` | `not_run`, `pass`, `failed`, `not_applicable` |
+| `execution` | `not_run`, `pass`, `failed`, `unavailable`, `not_applicable` |
+| `correctness` | `not_checked`, `pass`, `fail`, `not_applicable` |
+| `measurement` | `not_requested`, `measured`, `inconclusive`, `unavailable`, `failed`, `not_applicable` |
+| `comparison` | `not_requested`, `not_applicable`, `accept`, `reject`, `inconclusive` |
+
+Patch 2 comparison is informational and cannot produce a promotion verdict;
+`accept|reject` belongs only to the later Tune comparison mode. A contract/backend mismatch can
+make evidence incomparable and `comparison=inconclusive`; it never licenses cross-backend
+conversion or promotion.
+
+Apply this scoped matrix after all required variants are classified:
+
+| Requested/authorized scope | Evidence required for delivery | Non-comparable or unsuccessful measurement | Terminal result |
+|---|---|---|---|
+| `scope=compile_only` | `compile=pass` for every required specialization; execution may be `not_run`, `not_applicable`, or `unavailable` only when the pre-authorized limitation says so; `correctness=not_applicable` and normally `measurement=not_applicable`. | No runtime oracle or metric is invented. | Compile-only delivery has no runtime correctness claim. A candidate compile failure is not delivered. |
+| `scope=correctness` | Valid submission, required compile/execution pass, and `correctness=pass` for every required variant/output/guard. Measurement may be `not_requested` or `not_applicable`; no measurement is required. | A previously requested performance measurement may remain `inconclusive`, `unavailable`, or `failed` only in the explicitly permitted fallback row below. | Correctness-only delivery does not require measurement and makes no performance claim. |
+| `scope=performance` | Correctness pass plus `measurement=measured` and comparable evidence for **every required variant and metric scope**, with identical applicable execution/verification contracts. A zero-launch `not_applicable` variant must be explicitly outside the required performance set. | While task retries remain: `verify_retry`, exact `resume_state.operation=measurement`, unchanged candidate and unchanged brief revision. After policy exhaustion: mandatory performance → `stopped`; only when the original task permits correctness-only delivery → `delivered/scope=correctness` with an explicit performance limitation. | `delivered/scope=performance` without comparable measurement is forbidden. `measured` but incomparable evidence is also forbidden. No unavailable, failed, inconclusive, not_requested, or not_applicable value satisfies a required performance measurement. |
+| `scope=validation_only` | Explicitly marked available-but-unvalidated NPU validation evidence and separate user consent for this limited outcome. | Record the actual validation limitation; never infer support from a successful-looking sample. | Never a supported PASS, never authoritative performance, and never a substitute for protocol acceptance. |
+
+Correctness `pass` survives measurement noise, unavailability, collector failure, or
+inconclusiveness. A retry does not change the brief or candidate. **Invalid verification never
+reaches scoped delivery**: when a Verify-owned driver/oracle/collector/aggregation defect makes
+the procedure invalid, correct the verification procedure and rerun under `verify_retry`; do not
+exhaust that invalid attempt into stopped or correctness-limited delivery. Only a validly executed
+measurement operation failure with independently valid correctness evidence uses the exhaustion
+matrix. After the task-specific retry policy, do not silently downgrade mandatory performance to
+correctness: only the original task's explicit correctness-only permission allows that limited
+delivery. A slower correct result remains correct and is not automatically rerouted as a local
+defect.
+
+### 6. Classify and publish through canonical STATE
+
+Before a defect handoff, read `local_strikes`, `structural_reissues`, and
+`uncertain_reductions` from STATE and apply its cap and reset rules. A Verify `local_defect`
+with the same `failure_signature` for the last handed-off candidate counts as one unsuccessful
+local change before Implement's next hypothesis; record it exactly once and do not double-count
+a strike Implement already recorded for that change. Neither brief nor RESULT/report bodies are
+counter authorities.
+
+| Verify condition | STATE status / next | Producer record |
+|---|---|---|
+| Local or `invalid_submission` host/configuration defect | `needs_implement` / `implement` | Immutable `local_defect` report, `next_owner=implement` |
+| Structural or brief-contract defect | `needs_design` / `design` | `structural_evidence` or `contract_defect`, `next_owner=design` |
+| Verify-owned oracle/driver/procedure invalid, or uncertain reduction required | `verify_retry` / `verify` | `uncertain_triage`, `next_owner=verify`, with the precise reason; no code change |
+| Retryable measurement inconclusive/unavailable/failed with correct output | `verify_retry` / `verify` | Exact measurement `resume_state`; correctness pass and identities unchanged |
+| Required environment/backend unavailable | `environment_failed` / `verify` | Exact `resume_state`; no substituted candidate result |
+| Counter/no-progress/mandatory-measurement policy exhausted | `stopped` / `null` | Terminal Verify RESULT as applicable and supersession receipts |
+| Requested scoped outcome accepted | `delivered` / `null` | Authoritative RESULT and `current_result` in the same transaction |
+
+Every defect body includes `id`, task/variant, brief revision/hash, code/config or submission
+hashes, exact command/environment/cache, minimal case, first error and log, actual config,
+expected-versus-observed evidence, attempted hypotheses, and `failure_signature` for a local
+defect. Design reissues a complete brief for structural/contract defects; Implement then
+synchronizes `operator.py` and `CONFIG.json` before fresh Verify. When evidence came from
+Implement, its `next_owner=verify` entry remains active until Verify atomically publishes the
+classified successor overlay and report receipt; there is no direct Implement→Design shortcut.
 
 ## Deliver
 
-Verify owns the final `RESULT.md`/Deliver report and preserved run evidence. Verify may
-create verification-owned reports, oracle and run evidence, but never modifies
-`request.md`, `brief.md` or the candidate algorithm file.
+Verify owns immutable authoritative `runs/<run_id>/RESULT.md`, its run evidence, the
+`STATE.current_result` pointer, and the byte-identical top-level convenience RESULT. Verify may
+create verification-owned drivers, oracles, reports, and run evidence, but never modifies
+`request.md`, `brief.md`, `operator.py`, or `CONFIG.json`. The driver writes run evidence only;
+**Verify authors RESULT separately** after validating the complete run. A Verify-owned integrity
+failure discovered after delivery enters `quarantined` with Verify ownership under canonical
+STATE; silent `delivered` → `delivered` replacement is forbidden.
 
-Every Verify final or intermediate `RESULT.md` carries `task_id`, `brief_revision`,
-`protocol_revision`, `candidate_sha256`, and the counters `local_strikes`,
-`structural_reissues`, `uncertain_reductions`. Without these fields it is not eligible for
-precedence decisions.
+Every authoritative RESULT carries `task_id`, brief revision/hash, submission ID and separate
+code/config hashes, execution/environment/verification fingerprints, requested scope, and all
+six independent outcome axes. STATE alone carries counters and routing metadata; RESULT has no
+precedence or independent routing role.
 
 Include in Deliver:
 
-- task id, brief/protocol revisions, route/template, candidate file and exact commands/log
-  locations;
-- per-variant outcome and validity/route-check findings;
-- environment versions/platform/arch and cache directory/cache-warm state;
-- actual per-variant configuration and memory consumption/capacities;
-- reference/tolerances, correctness error and guard results;
-- for correct variants, both runs' raw start/end/delta samples, five raw deltas,
-  median/min/max, warmup/measurement/synchronization facts and median difference;
-- immutable run manifest paths binding candidate hash, revisions, variant, process/run id
-  and captured outputs;
-- concerns, whole-launch measurement limitation, environment deviations and any local or
-  structural defect report/backtrack. Preserve failed outcomes rather than hiding them.
+- task id, brief identity, route/structure, submission identity, selected/requested backend and
+  validation status, exact commands, and log locations;
+- per-variant scope and outcome axes, validity/route findings, every semantic output, launch
+  sequence, mutation, zero-extent, and no-op branch;
+- outer/effective environment records, versions/platform/architecture, host backend, tensor
+  residency, device ID, compiler/linker identity, and cache directory/cache-warm state;
+- actual per-variant effective configuration and active-profile memory consumption/capacities;
+- independent reference/evaluation precision/casts/tolerances, special-value/determinism rules,
+  per-output dtype/shape/error and all mutable-output guard results;
+- for requested measurement, every raw simulator tick or NPU `ProfilingTask`, actual metric
+  selectors and aggregation, warmup/measured correctness results, synchronization facts,
+  snapshot/restore evidence, repeat/noise disposition, and comparability limitation;
+- immutable run manifest paths binding brief/code/config/submission hashes, execution, variant,
+  process/run ID, generated source hashes, and captured outputs. Generated source hashes remain
+  run-integrity evidence and do not enter the verification fingerprint;
+- concerns, whole-launch or named-task metric scope, environment deviations, and any local or
+  structural defect/backtrack. Preserve failed and inconclusive outcomes rather than hiding
+  them.
 
-Simulator ticks are not hardware latency and the interval includes the complete
-synchronized launcher path, not proven compute-only cycles. Never convert ticks to time
-or compute speedup from a failed/incomparable baseline. Verify delivers evidence and
-classification; it does not modify implementation to obtain a better report.
+Simulator ticks are not hardware latency and the interval includes the complete synchronized
+launcher path, not proven compute-only cycles. NPU task time is its explicitly selected device
+metric, not automatically whole-application wall time. Never convert between them or compute
+speedup from failed/incomparable evidence. Verify delivers evidence and classification; it does
+not modify implementation to obtain a better report or perform Tune promotion in Patch 2.
 
-Correct + reproducible + slower than a valid comparable baseline remains `correct` with a
-visible regression concern. There is **no automatic performance backtrack** in this MVP;
-Tune is a Target extension.
+## Lifecycle pointer
 
-## Persistent handoff state
-
-- `ready_for_verify` from Implement selects Verify.
-- `delivered` means every variant passed; no next stage.
-- `needs_implement` selects Implement for a valid local/invalid-submission defect.
-- `needs_design` selects Design for a Verify-classified structural/contract defect.
-- `verify_retry` selects Verify after an invalid verification; candidate is unchanged.
-- `needs_user_input` selects Design after the user answers; the old report is superseded
-  and archived.
-- `environment_failed` records a failed preflight without a correctness result and blocks
-  ordinary defect/RESULT routing. After user remediation and an explicit retry, only Verify
-  re-runs preflight. On success Verify **first publishes a revision-and-hash-matching
-  successor RESULT**, then archives the failed RESULT and routes that successor's stage. If
-  the successor cannot be published or preflight fails again, the failed RESULT remains
-  current, no result/ticks are emitted, and old defects do not route. Baseline comparability
-  is re-evaluated after drift.
-- `stopped` is terminal for no-progress/measurement reports; no next stage.
-- A terminal-looking RESULT without required identity/counters or with a candidate hash
-  mismatch is not eligible for precedence decisions: Verify must write persistent
-  `QUARANTINE.md` with `status=quarantined`, reason and identity, and either repair it or
-  archive it as inconsistent. The marker outranks old defects and prevents their revival;
-  it also supersedes/archives coexisting active defects. It never falls through to an
-  active defect or Implement work by default.
-
-Current matching `delivered` or `stopped` has absolute terminal precedence. On entering
-`stopped`, publish the terminal RESULT first, then supersede and archive all active
-defects, not falsely resolved. `delivered` also supersedes any remaining active defects.
-Terminal states are left only by a new brief revision/user-driven task change, never by an
-old defect. If a crash leaves an active defect beside a terminal RESULT, resume repairs the
-lifecycle by superseding and archiving the defect rather than resuming work.
-
-The local two-strike stop, structural-reissue cap and uncertain-triage cap all produce
-`stopped` through Verify. Concretely, at most **two full structural reissues** per task
-and at most **two uncertain-triage reductions per uncertain episode** are allowed;
-exhausting any of the three caps produces `stopped` and supersedes/archives every active
-defect.
-
-A user-remediated environment retry re-runs preflight and resumes at the
-artifact-appropriate current stage without restoring old defect routing.
+The producer transitions above are the complete Verify-owned portion of the lifecycle. For
+multi-report reduction, exact resume/restoration, terminal/quarantine precedence, reopen,
+counters, orphan handling, and staged recovery, use only
+[references/state.md](references/state.md); this SKILL intentionally has no second persistent
+handoff procedure.
 
 ## Hard Boundaries
 
-- No kernel or harness edits, no pytest/conftest/checkout dependency.
+- No candidate kernel/configuration/brief edits, no pytest/conftest/checkout dependency, no
+  package installation, and no CANN modification.
 - Correctness is judged against Design's exact reference and the Verify-owned independent
-  oracle, not candidate self-report.
+  oracle, not candidate or smoke self-report.
 - Verification validity comes before any backtrack; invalid verification changes no code.
-- Structural backtrack means full Design brief reissue plus Implement-owned kernel and
-  harness synchronization, followed by fresh verification.
+- Explicit backend selection is never substituted; unavailable NPU and NPU `not_run` are never
+  PASS, and unvalidated NPU evidence is validation-only.
+- Structural backtrack means full Design brief reissue plus Implement-owned
+  `operator.py + CONFIG.json` synchronization, followed by fresh verification.

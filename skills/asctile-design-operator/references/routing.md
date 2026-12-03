@@ -1,363 +1,450 @@
-# Design reference: route selection, brief schema, targeted questions
+# Design reference: semantics, legal routes, and brief contract
 
-This reference holds the three things SKILL.md delegates here:
+This reference defines the semantic checklist, capability-driven route procedure,
+structural synthesis rules, machine-readable brief, and targeted questions delegated by
+`SKILL.md`. An operator name, a previous example, or a request to “validate” something
+has no routing power.
 
-1. the **route decision procedure** (step 2),
-2. the **design-brief schema** the brief must fill (step 4),
-3. the **targeted-question menu** for missing semantics (step 1).
+For every question, brief handoff, revision, or resume, use the
+[canonical STATE contract](../../asctile-verify-operator/references/state.md). This
+reference defines brief content and Design producer outputs only; it is not another
+lifecycle or report-precedence contract.
 
-API facts below are provenance from the validated installed package (`pyasc-dev`
-1.1.1.dev20261123081345). They are not a runtime version-equality gate. Re-derive the
-facts from the installed package when it changes; preflight records the actual
-versions and capabilities. Where a fact has a single authoritative source, that source
-is named inline.
+Installed facts mentioned here are provenance from `pyasc-dev`
+`1.1.1.dev20261123081345` and Task-1 applied probes. Re-derive them when the installed
+package or profile changes. A prior example is explanatory evidence only; an installed
+argument/platform contradiction is the basis for infeasibility.
 
-## Route enum
+## 1. Semantic contract before routing
 
-The brief emits exactly one route:
+Record the following before considering a pipe:
 
-| Route | Meaning | Implement loads | Verify loads |
-|---|---|---|---|
-| `vector` | All compute on the Vector (AIV) pipe through UB — elementwise/activation/cast chains, reductions, normalization, index/data movement. No `matmul`/`matmul_acc` anywhere. | `vector.md` | `vector.md` + `simulator.md` |
-| `cube` | Dominant compute is a Cube matmul (`matmul`/`matmul_acc`, L0A×L0B→L0C). No Vector elementwise work on the result — at most a `.to(dtype)` cast or an L0C-fusible op (`asctile.relu`, the only elementwise op with `support_loc=(UB, L0C)` in the installed package) executed on the Cube side, then a direct `L0C→GM copy_out`. | `cube.md` | `cube.md` + `simulator.md` |
-| `cube_vector` | Cube matmul **plus** spec-mandated Vector-unit work on the result (epilogue, multi-phase, carried state, multi-tile combine) inside the same program — an L0C→UB hop with a named transfer mechanism (`DistribMode` split/join, a `cv_strategy` region, or `distrib=None` unsplit); `cv_ratio=2` + a split is the recommended (not mandatory) structure to engage both AIVs. | `cube.md` + `cube-vector.md` | `cube.md` + `cube-vector.md` + `simulator.md` |
+1. Exact math, scalar values, reduction axes, `keep_dims`, broadcasting, layout and
+   transpose meaning, output shapes, and every required variant.
+2. Every input/output tensor and scalar, including all outputs of a fused operation.
+   Record dtype, rank, logical shape, storage ownership, aliasing and whether each is
+   read-only, newly allocated, mutated in place, or accumulated.
+3. For mutation, initial values, duplicate-index behavior, initialization and ownership,
+   the returned output mapping, and snapshot/restore requirements between launches.
+4. Input generation: deterministic generator or explicit values, seed, draw order,
+   casts, finite/NaN/Inf domain, signed integer bit patterns, and boolean values.
+5. Independent reference math, evaluation order and precision, intermediate and output
+   casts, rounding and overflow behavior. Derive per-output and per-variant comparison:
+   exact/bitwise or task-approved tolerances. Include NaN/Inf, signed zero and
+   determinism rules where relevant.
+6. Logical extents, no-access regions, padding identities, partial tiles, guards and
+   zero-extent behavior. Empty no-op semantics use a zero-launch branch with no memory
+   access and measurement `not_applicable`; other empty-domain math follows its own
+   identity/result semantics.
+7. Requested device profile, execution backend, host backend and tensor residency as
+   separate choices, plus correctness-only, compile-only, or performance intent.
 
-`cube_vector` never loads `vector.md`: the mix reference carries only the Vector delta
-the route needs.
+If any user-owned item is missing and cannot be derived without changing meaning, use
+the targeted-question procedure below. Do not fill the gap with a hardware choice.
 
-### Validated production templates
+## 2. Capability query
 
-Only these exact templates are selectable for a production brief in the current MVP:
+For each required semantic operation, inspect the installed package rather than memory:
 
-- `vector_add_fp16` — `out[i] = a[i] + b[i]`, fp16 contiguous 1-D;
-- `gemm_fp16` — row-major fp16 `C = A @ B`, canonical K-split direct output;
-- `gemm_bias_relu_vector_fp16` — fp16 `C = relu(A @ B + bias[j])`, Vector epilogue
-  in UB with manual `SplitByM` at `cv_ratio=2`.
+- callable signature, required parameters, complete result tuple and output dtypes;
+- accepted dtype/rank/location and scalar rules for the actual operation variant;
+- supported GM/on-chip transfers, standalone versus fused data-movement behavior,
+  atomic/gather/scatter semantics, and mutability mechanisms;
+- reduction axis and whole-tensor differences, padding identity, multi-tile combine and
+  architecture-dependent behavior;
+- profile-specific UB/L1/L0A/L0B/L0C/BT capacities and compilation-architecture options;
+- for a mechanism not proved by the installed front-end contract alone, whether the
+  selected structure needs an early compile probe.
 
-Other route vocabulary, structures and mechanisms are **candidate practice**, not
-production support. Real developer experience is preserved as such: it is not called
-false, but it must be applied and verified before promotion. A request outside the
-three templates produces `candidate_recipe` when such real experience exists, or
-`unsupported_in_current_iteration` when no applicable candidate exists. Neither is
-`infeasible` unless the installed platform/API actually contradicts the request.
+Record each result as `installed_query`, `applied_compile`, `historical_evidence`, or
+`assumption`. `evidence_basis` is informational: prior evidence can raise or lower
+confidence but cannot grant or deny permission to synthesize a brief. An absent example
+never substitutes for an installed contradiction.
 
-## Route decision procedure
+## 3. Route vocabulary and legal-route enumeration
 
-Apply these tests **in order** to the spec's *mandated* semantics. The route is what
-the spec requires to run on each unit, not what the math could be coerced into.
+The brief emits exactly one primary route for the whole operator structure:
 
-### Test 1 — Is a K-dimension reduction on the Cube unit required?
+| Route | Meaning |
+|---|---|
+| `vector` | All device compute and data transformation selected for the operator use Vector/UB mechanisms; no Cube pipe phase is used. |
+| `cube` | Cube mechanisms perform the required contraction/accumulation and no Vector pipe phase is used. Output may use an installed-legal Cube-side path. |
+| `cube_vector` | **any operator structure that uses both** Cube and Vector pipes, whether in one kernel or across multiple kernels/phases. It includes Cube→Vector, Vector→Cube, Cube→Vector→Cube, parallel/interleaved phases, epilogues, prologues, multi-tile combine and carried state. |
 
-The spec requires the Cube path when either holds:
+Route describes the synthesized structure, not just the mathematical name. A dense
+contraction normally selects an installed Cube mechanism because that is the direct
+capability. If **Cube is forbidden**, preserve that restriction and enumerate a
+**Vector alternative** using legal UB multiply/reduce/data-movement phases. Assess its
+dtype, rank, extent and determinism contracts; do not refuse merely because it is less
+conventional or has no worked example. Record likely performance consequences only as
+qualitative assumptions, never as a measured verdict.
 
-- It explicitly mandates a Cube/MatMul unit reduction (e.g. "the K-dimension
-  reduction must be performed by the Cube unit (`asctile.matmul` /
-  `asctile.matmul_acc` or equivalent)"), **or**
-- The operator semantics are a dense contraction `C[...] = Σ_k A[...,k]·B[k,...]`
-  (GEMM, BMM, matmul, attention QK/PV-style fragments, `x @ W`) and nothing in the
-  spec forbids or reassigns the reduction.
+Apply this procedure:
 
-If no K-contraction exists at all → go to Test 4.
+1. List semantic operations and mandatory/forbidden mechanisms. Keep user-mandated unit
+   or API choices mandatory during feasibility analysis.
+2. For each operation, enumerate installed-legal Vector and Cube implementations and
+   their required transfers. Include exact-integer, boolean, multi-output, mutation and
+   empty branches in the enumeration rather than routing only the main floating-point
+   expression.
+3. Combine operation choices into complete phase graphs. Discard only combinations with
+   a recorded semantic or installed-contract contradiction. In particular, check every
+   residency transition and intermediate, not merely each isolated math op.
+4. Choose a complete legal graph. Use `cube_vector` whenever it uses both pipes, even if
+   the Vector work is not an epilogue or the phases occupy different kernels. Keep a
+   simpler legal Vector-only or Cube-only alternative in `route.alternatives` when it
+   preserves all mandatory semantics.
+5. If a candidate graph depends on uncertain lowering, retain that graph with its probe
+   plan. If no candidate graph survives, do not publish `complete` and do not use a probe
+   as a substitute for a graph: ask for any missing semantic fact and continue installed
+   capability/alternative analysis. Report `infeasible` only when the discarded
+   possibilities and mandatory user restrictions establish the installed contradiction.
 
-If a K-contraction exists → **Test 2**.
+### Mechanism vocabulary, not a registry
 
-Notes:
-- A spec that only says "implement `A @ B`" without naming a unit still resolves to
-  the Cube path: `matmul`/`matmul_acc` is the only AscTile mechanism for a dense
-  K-reduction, and a Vector multiply-accumulate re-implementation is an implementation
-  detail the spec is not asking for.
-- If the spec *explicitly* forbids the Cube unit for a contraction, preserve that
-  constraint rather than turning it into a hardware question. Apply the normal support
-  boundary: use a validated recipe if one applies; otherwise use `candidate_recipe` when
-  real experience exists, or `unsupported_in_current_iteration`. Do not use `infeasible`
-  without a proven installed-API/platform contradiction.
+The following are capability families to query and compose, not selectable operator
+recipes:
 
-### Test 2 — Is real Vector work required on the Cube result?
+- elementwise arithmetic, casts, comparisons and boolean/bitwise operations;
+- axis and whole-tensor reductions, identity padding, partial results and deterministic
+  multi-tile combination;
+- normalization and other fused operations with their complete multi-output tuples;
+- gather, scatter, reindexing, transpose, atomic read-modify-write, in-place update and
+  accumulation;
+- GM↔UB, GM/L1/L0 operand paths, L0C output paths, Split/Join/unsplit transfers,
+  on-chip intermediate reconstruction and carried state;
+- single-kernel, multi-kernel, multi-phase and host-selected zero-launch branches.
 
-`cube_vector` requires **both**: a Cube K-reduction (Test 1) **and** work the spec
-mandates run on the **Vector unit**, inside the same program. "Mandated on the
-Vector unit" is the decisive phrase — fused elementwise work that *can* stay on the
-Cube side does not by itself force `cube_vector`:
+A cast or operation that is legal on L0C does not create a Vector phase. Conversely,
+moving a Cube result to UB for a UB operation does use both pipes and therefore selects
+`cube_vector`, regardless of whether the operation is called a prologue, epilogue or
+standalone phase.
 
-- `asctile.relu` is the **only** elementwise op whose `support_loc` includes `L0C`
-  (`unary_ops.py:255`, `support_loc=(UB, L0C)` — verified by grep: no other op
-  declares L0C). `relu(A @ B)` can therefore execute entirely on the Cube side —
-  apply `relu` to the L0C accumulator immediately after `matmul`, `.to(dtype)`,
-  direct `L0C→GM copy_out` — and that execution structure is the `cube` route.
-  Whether a spec gets that structure depends on what it mandates: explicit
-  Cube-side allowance → `cube` if a validated Cube recipe exists; explicit Vector
-  requirement → `cube_vector`; otherwise apply the deterministic template default
-  or candidate/unsupported status. No unit-placement question is sent to the user.
-- Everything else elementwise (`add`, `sub`, `mul`, `maximum`, `exp`, `where`,
-  `reduce_*`, `broadcast_to`, `.to` chains on a UB tile, …) is UB-only — it
-  genuinely needs the AIV pipe and makes the route `cube_vector` when required
-  on-device on the GEMM result.
+## 4. Structural synthesis
 
-The spec forces `cube_vector` when:
+The selected brief must make the following concrete without choosing final numeric
+configuration:
 
-- It mandates an on-device **Vector** epilogue on the GEMM result (e.g. "a real
-  Vector epilogue applies `+bias` and `relu` inside the same kernel" — the unit is
-  named, and a Cube-side fold is disallowed), **or**
-- The operator math is `epilogue(A @ B)` where `epilogue` contains UB-only work
-  (bias add, softmax, scale chains, where/select, reductions — anything except a
-  lone relu) **and** the spec requires it fused on-device (not host-side, not a
-  second kernel), **or**
-- The structure is inherently Cube↔Vector multi-phase (Cube result feeds Vector work
-  that feeds another Cube op — attention patterns, chained matmuls with on-chip
-  elementwise between them) or keeps loop-carried state the Vector unit updates.
+- **Phase graph:** stable phase IDs, dependencies, operation/transfer mechanism, pipe,
+  inputs/outputs, residency, launch grouping and architecture conditions. Every
+  intermediate has a producer and consumer. Identify host-only branches separately from
+  device phases.
+- **Dataflow and residency:** every input, intermediate and output path, including all
+  L0C output paths and any on-chip-only requirement. Name Split/Join/unsplit ownership
+  and axis constraints where applicable.
+- **Parallelism:** block/sub-block mapping, output ownership, partial-combine ownership,
+  duplicate-index/atomic behavior, multi-kernel ordering and launch-derived grid source.
+- **Tile family:** parameter names, ConstExpr/runtime classification, live-buffer set,
+  symbolic capacity/alignment/divisibility constraints, and empty/partial-tile guards.
+  Nested Cube M/N loops must exclude empty origins through actual logical limits or a guard
+  around the entire sub-tile body before any load/accumulator work. Directed constraints cover
+  `m_L1>base_m`, `n_L1>base_n`, partial first/last and empty trailing sub-tiles, grid>1, and
+  outer/inner K>1. No final tile, unroll, or grid value.
+- **Mutation:** initial snapshot source, accumulator initialization, writes and returned
+  mapping for every mutable tensor. Specify restore outside measured intervals whenever
+  repeated execution is requested.
+- **Boundaries and numerics:** real extents and padding identities per phase, output
+  guards for every mutable output, exact/tolerance comparisons, special values and
+  determinism per variant.
+- **Empty branches:** trigger condition, semantic outputs, no-access/no-launch behavior,
+  reference/oracle treatment and `not_applicable` measurement where appropriate.
 
-If Test 1 passed and mandated Vector-unit work exists → **`cube_vector`**.
+### Assumptions and early compile probes
 
-If Test 1 passed and no Vector work is required → **`cube`**. If the spec contains a
-fused epilogue but does not state its unit, Design uses the deterministic default:
-`cube_vector` for the published `gemm_bias_relu_vector_fp16` template. Other epilogues
-are candidate/unsupported according to the recipe registry; they are not a question
-about hardware for the user.
+Design does not compile. For each unresolved lowering/fusion/portability assumption,
+add an `assumptions` item containing the fields below. An assumption may refine how an
+installed-exposed mechanism lowers or transfers between profiles; it must never invent
+an API, dtype, result tuple, location, or transfer that is rejected or absent from the
+installed contract.
 
-Boundary cases:
+- `assumption_id`: stable identifier;
+- `statement` and `why_needed`;
+- `basis`: installed evidence and the precise remaining uncertainty;
+- `early_compile_probe`: `hypothesis`, `minimal_case`, `controls`, `expected_pass`, and
+  `expected_reject` observations;
+- `on_reject`: a legal alternative structure or structural backtrack;
+- `limitation`: what remains unproved even after compile (not runtime correctness,
+  numerical accuracy, NPU execution, or performance).
 
-- **Cast-only is not an epilogue.** `C = (A @ B).to(fp16)` — a `.to(dtype)` on the L0C
-  accumulator then `copy_out` direct to GM — is `cube`. The cast can run on the Cube
-  core; no AIV work is needed.
-- **Lone `relu`:** `relu` is L0C-fusible, but a lone-relu GEMM is not one of the three
-  published templates. Do not silently turn it into a supported `cube` recipe. Treat
-  real experience as candidate practice; otherwise report
-  `unsupported_in_current_iteration`. An explicit Vector requirement is accepted by the
-  published `gemm_bias_relu_vector_fp16` template only when the full math matches
-  `relu(A @ B + bias)`.
-- **Cube-side bias is not a Vector epilogue.** `asctile.matmul` accepts a `bias`
-  operand (1-D, `BT` location) and `zeros_acc` accepts `bias=` initialization; both
-  keep the add on the Cube path. That is platform knowledge, not a published template.
-  If the user explicitly requires Vector bias work and the math matches the published
-  template, use `cube_vector`; otherwise keep the candidate/unsupported distinction.
-- **No epilogue at all → `cube`; unstated epilogue unit → deterministic default.** A
-  GEMM with no fused elementwise math routes `cube`. For a spec matching
-  `relu(A @ B + bias)` without a unit restriction, Design chooses the published
-  `cube_vector` template and records the decision as `agent_decision`. No unit-placement
-  question is sent to the user.
-- **Parallel-but-independent Vector work.** This is platform/structure knowledge, not
-  one of the published templates. Preserve it as candidate practice rather than
-  promising an implementation path that has not been validated.
+A probe plan is required guidance for Implement, not a user permission ritual. An
+installed front-end rejection of a mandatory request is already direct infeasibility
+and does not need a probe.
 
-### Test 3 — Cube-side structural sanity (quick check)
+## 5. Brief format and machine-readable `contract`
 
-Before committing to `cube`/`cube_vector`, confirm the Cube path can express the
-operands: `matmul`/`matmul_acc` inputs must be 2-D `LocalTensor`s of `float16`,
-`bfloat16`, or `float32` (fp8 `float8_e4m3fn`/`float8_e5m2` pairs also accepted by
-`check_matmul_arguments`), accumulator is always `float32` in L0C. A spec demanding a
-Cube contraction on an unsupported dtype (e.g. int8 matmul) fails feasibility — go to
-`references/feasibility.md`.
+The brief is Markdown with ordinary identity/provenance explanations and exactly one
+JSON object in a fenced `json` block. Its top-level key is `contract`. The JSON object
+is the normative machine-readable source for downstream driver/oracle construction; the
+prose must not contradict it.
 
-### Test 4 — Pure-Vector confirmation
+Required top-level contract fields:
 
-No Cube contraction → the route is `vector` **if** the op is expressible through the
-Vector vocabulary: elementwise binary/unary ops, `reduce_*`, `softmax`/`layer_norm`/
-`rms_norm`, `broadcast_to`/`reshape`/`where`/`gather`/`transpose` (2-D UB), `copy_in`/
-`copy_out` through UB. That vocabulary describes platform capability, not current MVP
-support: only `vector_add_fp16` is a validated production template. Everything else
-follows the candidate/unsupported status rules above.
+| Field | Required content |
+|---|---|
+| `task_id`, `brief_revision`, `status`, `next_stage` | Design identity and the ordinary Implement handoff. |
+| `semantics` | Exact math, scalar rules, NaN/Inf policy, determinism and zero-extent semantics. |
+| `tensors` | Every scalar/tensor name, role, shape, dtype, layout/broadcast and alias/storage rule. |
+| `mutability` | Read-only/new/in-place/accumulate behavior, initialization, ownership, output mapping and restore rules. Every `new_output` declares `allocation_owner=verify_driver`; the candidate fills and returns that supplied tensor and never allocates a replacement. Existing in-place/accumulated inputs are restored, not replaced. |
+| `variants` | Every named variant and all shape/dtype/scalar/special-case bindings. |
+| `inputs` | Deterministic generator/explicit values, seed, draw order, casts and input domain per variant. |
+| `reference` | Independent oracle math, precision, evaluation order, intermediate and output casts per output. |
+| `tolerances` | Exact/bitwise or approximate comparison per output/variant, including special-value rules. |
+| `boundaries` | Logical extents, no-access rules, padding identities, partial/empty behavior and guards for every mutable output. |
+| `route` | Primary route, decision basis, explicit pipe restrictions and legal alternatives considered. |
+| `phase_graph` | Ordered/dependent phases with mechanisms, residency, launch grouping, inputs and outputs. |
+| `requested_execution` | Separate device profile, compilation architecture, execution backend, host backend, tensor residency, explicitness, fallback rule and validation limitations. |
+| `verification` | Requested `correctness`, `compile_only`, `performance`, or `validation_only` mode, independent oracle, per-variant output and guard checks, mutation/repeat rules. `validation_only` remains limited to the canonical available-but-unvalidated NPU/consent boundary and is never supported PASS. |
+| `measurement` | `not_requested`, `requested`, or `not_applicable` as appropriate; correctness independence, cache/process/repeat and mutable-restore rules. |
+| `tile_family`, `constraints` | Implement-owned parameter names and symbolic rules. Every constraint has a stable unique `constraint_id`, kind, rule and provenance. |
+| `evidence_basis`, `assumptions` | Informational provenance and all uncertainty/early-probe plans. |
+| `performance` | `null` when not requested, otherwise the complete object defined below. |
+| `implement_owned` | Final numerical/configuration choices and probes deferred to Implement, without structural ambiguity. |
 
-If the op cannot be expressed on either pipe (e.g. requires a data movement AscTile
-doesn't expose), it is a feasibility failure — `references/feasibility.md`, not a
-fourth route.
+The contract does not contain a candidate artifact filename, kernel entry-point symbol,
+operator recipe name, or protocol identity. Stable `constraint_id` values survive
+revisions while their meaning stays constant; changed meaning requires a new ID and a
+record of the superseded one. Constraint expressions are symbolic and must not smuggle
+in final tile/grid choices.
 
-### Worked calibration examples
+### Complete example (illustrative task, not a reusable recipe)
 
-| Spec | Tests | Route |
-|---|---|---|
-| `out[i] = a[i] + b[i]`, fp16 | no K-contraction → T4, pure elementwise | `vector` |
-| `C[i,j] = Σ_k A[i,k]·B[k,j]`, fp16, "reduction must run on Cube unit" | T1 yes → T2 no epilogue | `cube` |
-| `C = relu(A @ B + bias[j])`, spec mandates on-device Vector epilogue, forbids Cube-side bias fold | T1 yes → T2 real Vector work required | `cube_vector` |
+This example demonstrates a zero-extent branch, exact fp32 comparison, separate
+execution fields, and informational installed evidence. Its values belong only to this
+hypothetical request.
 
-## Brief schema
-
-The brief is a single markdown document. Sections 1–10 must be **concrete** — the
-brief fixes **structure**; Implement fixes **numbers** inside the structure's
-constraints. `deferred-to-implement` is allowed **only** in §11 (Implement-owned
-numerical and open items: tile values, unroll values, launch options, exact
-offsets, cache policy). An absent or deferred structural field is a defect —
-if a structural fact is unavailable, that is a targeted-question case, not a
-deferral.
-
-```markdown
-# Design brief — <task id>
-
-- task_id: <id>
-- brief_revision: <monotonic revision>
-- protocol_revision: asctile-model-v1
-- status: complete | candidate_recipe
-- route: vector | cube | cube_vector
-- template: vector_add_fp16 | gemm_fp16 | gemm_bias_relu_vector_fp16 | <candidate-specific>
-- artifact_file: vector_add.py | gemm.py | gemm_bias_relu.py | <candidate-specific>.py
-- kernel_symbol: vector_add | gemm | gemm_bias_relu | <candidate-specific>
-- launch_symbol: launch
-- main_symbol: main
-- next_stage: implement
-- supersedes: <previous brief revision or none>
-- local_strikes: 0
-- structural_reissues: 0
-- uncertain_reductions: 0
-- provenance: user | default | agent_decision | verified
-
-## 1. Semantic contract
-- math: <exact formula, e.g. C[i,j] = relu( Σ_k A[i,k]·B[k,j] + bias[j] )>
-- tensors: <name → shape / dtype / layout / broadcast semantics for every input
-  and output; note which dims are compile-time vs runtime>
-- variants/shapes: <per-variant shape table if the spec fixes several>
-- boundary rule: <which logical extents must be respected; e.g. "no GM access
-  outside [0,N) of any tensor">
-
-## 2. Route
-Production only (`status=complete`):
-- route: vector | cube | cube_vector
-- template: vector_add_fp16 | gemm_fp16 | gemm_bias_relu_vector_fp16
-- artifact_file: vector_add.py | gemm.py | gemm_bias_relu.py
-- kernel_symbol: vector_add | gemm | gemm_bias_relu
-- launch_symbol: launch
-- main_symbol: main
-- evidence: <the spec clauses / decision-procedure tests that forced this route>
-
-Evaluation-only (`status=candidate_recipe`):
-- route: a route selected by the same decision procedure if applicable; otherwise
-  `unsupported_in_current_iteration` — never an unknown route
-- template: <candidate-specific name, not one of the three public templates>
-- artifact_file: <candidate-specific>.py
-- kernel_symbol: <candidate-specific>
-- launch_symbol: launch
-- main_symbol: main
-
-## 3. Algorithm family
-<The structural skeleton, not the code. For `status=complete`, pick exactly one from
-the validated allowlist. For `status=candidate_recipe`, use the candidate-specific
-structure named by the candidate brief and keep it evaluation-only.>
-- `vector_add_fp16`: flat grid-stride elementwise addition with exact boundary extents.
-- `gemm_fp16`: canonical K-split accumulate (`zeros_acc` + `matmul_acc` K loop),
-  direct L0C→GM output and final fp16 cast.
-- `gemm_bias_relu_vector_fp16`: GEMM + Vector UB epilogue, manual `SplitByM`
-  on L0C→UB copies at `cv_ratio=2`, per-sub-block clamped stores.
-
-Other patterns (row reduce/normalize, per-element index-driven, per-row accumulate,
-M/N-split, StreamK, multi-phase, carried state, `SplitByN`, `FullVec*`,
-`cv_strategy`, unsplit) are retained only as **candidate practice**. They are not
-production-selectable until a later validation task proves them through the same
-Implement→Verify pipeline.
-
-## 4. Structural dataflow and residency
-<Per tensor/result: where it lives and how it moves — the pipe, not the sizes.>
-- e.g. A: GM → L1 staging → L0A operand; B: GM → L1 → L0B;
-  acc: L0C fp32; result: L0C →UB (fixpipe, distrib=…) → Vector epilogue → GM;
-  or: a/b: GM → UB; out: UB → GM.
-- Explicitly state the L0C output path for cube routes:
-  direct L0C→GM (cast on Cube core) | L0C→UB→GM. When the brief routes
-  `cube_vector` and the L0C result is consumed by Vector work, the L0C→UB hop
-  must name its transfer mechanism: a DistribMode (`SplitByM`/`SplitByN`/
-  `FullVec*`) or `distrib=None` (unsplit) — never leave it implicit. (A
-  `cube_vector` brief whose Vector work is parallel and does not consume the L0C
-  result states the direct `L0C→GM` path plus the independent Vector dataflow.)
-
-## 5. Parallelism
-- block mapping: contiguous slab | grid-stride tiles | per-core rows |
-  one-output-tile-per-block | <named>
-- cv_ratio: 1 | 2 — expressible anywhere but recommended only where Vector work
-  exists: `cube_vector` defaults to 2 (engages both AIVs, halves UB tiles via the
-  split), `vector`/`cube` stay 1
-- L0C→UB transfer mechanism and split axis: **only for `cube_vector`**. For the published
-  MVP use manual `distrib=SplitByM` at `cv_ratio=2`; for `vector`/`cube` write
-  `not_applicable`, do not invent a distribution mechanism. Other mechanisms are
-  candidate practice only.
-- grid source: derived from tile counts at launch time (never a baked constant)
-
-## 6. Tile family
-<Tile parameter NAMES and their constraints — never final values.>
-- vector: e.g. `tile` (ConstExpr; 1-D copies have no alignment requirement, an aligned
-  tile is only a heuristic), `uf`, live-tile count;
-- cube: `m_L1, n_L1, k_L1, base_m, base_n, base_k` (all ConstExpr), accumulator
-  dtype fp32; constraints e.g. `base_m % 2 == 0` iff SplitByM chosen,
-  `base_n % 32 == 0` iff SplitByN, `base_m·base_n·4 ≤ 262144` (L0C capacity);
-  per-loop `unroll_factor` parameters as ConstExpr — optionally bundled as the
-  project-convention `double_buffering = (tile_uf, m_uf, n_uf, k_l1_uf, k_l0_uf)`
-  5-tuple (one unroll factor per nested loop: output-tile grid, L1-M, L1-N,
-  GM→L1 K-chunk, L1→L0 K-slice). This is a **brief convention**, not an installed
-  API field — `unroll_factor` itself is a parameter of `asctile.range`.
-- which values are ConstExpr vs runtime scalars.
-
-## 7. Boundary / tail strategy family
-<The mechanism, not the offsets.>
-- e.g. clamped copies vs declared GM extents | copy_in real_shape + pad_value
-  (identity where it enters math) | copy_out real_shape clamp |
-  in-flight zero-pad on GM→L1 copy_in | per-sub-block real_shape on stores.
-- Note the platform constraint: `real_shape` is legal only on **UB/Auto** loads.
-  It is illegal on BT as well as L1/L0A/L0B: the Python docstring's omission of BT is
-  misleading, while the installed IR verifier enforces UB/Auto (`LoadOp::verify`).
-
-## 8. Feasibility verdict
-- verdict: feasible (a brief only ever says feasible; infeasible produces an
-  infeasibility report instead of a brief)
-- checks relied on: <the specific feasibility.md rules consulted, with the
-  capacities/dtype facts quoted at check time>
-
-## 9. Correctness contract
-- reference: <exact formula string, e.g. "(a.float() + b.float()).half()">
-- tolerance: atol/rtol values and the comparison method
-- internal-precision note: <e.g. "accumulation dtype is an implementation choice;
-  output must meet the fp16 reference check">
-
-## 10. Baseline availability
-- measured_baseline: available | unavailable | partial
-- location: <path to baseline artifacts, e.g. mvp/baseline/<task>/>
-- note: baseline numbers are comparison references for A/B, never targets the
-  brief optimizes toward; a failed baseline still counts as "available" evidence
-  and is marked partial/failed accordingly.
-
-## 11. Open items for Implement
-<Anything deliberately deferred: tile VALUES, unroll values, launch options,
-exact offsets, cache policy — flagged so Implement knows it owns them.>
+```json
+{
+  "contract": {
+    "task_id": "example-exact-add",
+    "brief_revision": 1,
+    "status": "complete",
+    "next_stage": "implement",
+    "semantics": {
+      "math": "out[i] = a[i] + b[i] for 0 <= i < N",
+      "scalar_rules": {},
+      "nan_inf": {
+        "input_domain": "finite fp32 values only",
+        "generation_policy": "excluded by the input contract",
+        "comparison_policy": "not_applicable"
+      },
+      "determinism": {
+        "input_generation": "deterministic seed and draw order",
+        "execution": "identical inputs and configuration require bitwise-identical fp32 outputs",
+        "reordering": "not relevant to independent elementwise addition"
+      },
+      "zero_extents": {
+        "condition": "N == 0",
+        "result": "return the empty semantic output out",
+        "launch": "zero-launch no-op",
+        "memory_access": "none",
+        "reference": "empty fp32 output",
+        "measurement": "not_applicable"
+      }
+    },
+    "tensors": [
+      {"name": "a", "role": "input", "shape": ["N"], "dtype": "float32", "layout": "contiguous_1d", "broadcast": "none", "alias": "must_not_alias_b_or_out"},
+      {"name": "b", "role": "input", "shape": ["N"], "dtype": "float32", "layout": "contiguous_1d", "broadcast": "none", "alias": "must_not_alias_a_or_out"},
+      {"name": "out", "role": "output", "shape": ["N"], "dtype": "float32", "layout": "contiguous_1d", "broadcast": "none", "alias": "new_storage"}
+    ],
+    "mutability": {
+      "a": {"mode": "read_only", "initial_values": "generated input", "returned": false},
+      "b": {"mode": "read_only", "initial_values": "generated input", "returned": false},
+      "out": {"mode": "new_output", "allocation_owner": "verify_driver", "initialization": "every element written once for N > 0 in the driver-supplied payload", "returned_as": "out", "candidate_replacement_allocation": "contract_defect", "restore_between_launches": "restore the same driver-supplied storage outside any measured interval"}
+    },
+    "variants": [
+      {"variant_id": "empty", "shape_bindings": {"N": 0}, "dtype_bindings": {"a": "float32", "b": "float32", "out": "float32"}, "expected_branch": "zero_launch_noop", "measurement": "not_applicable"},
+      {"variant_id": "tail", "shape_bindings": {"N": 7}, "dtype_bindings": {"a": "float32", "b": "float32", "out": "float32"}, "expected_branch": "vector_add", "measurement": "not_requested"}
+    ],
+    "inputs": {
+      "empty": {"a": {"kind": "explicit_empty", "dtype": "float32"}, "b": {"kind": "explicit_empty", "dtype": "float32"}},
+      "tail": {"generator": "standard_normal", "seed": 41, "draw_order": ["a", "b"], "storage_dtype": "float32", "cast_rule": "cast each drawn value before the operation", "special_values": "finite only"}
+    },
+    "reference": {
+      "independence": "derived from the semantic formula, not from candidate intermediate values",
+      "outputs": [
+        {"name": "out", "expression": "fp32(a[i]) + fp32(b[i])", "evaluation_dtype": "float32", "evaluation_order": "one fp32 addition per element", "intermediate_casts": "none", "output_cast": "none"}
+      ]
+    },
+    "tolerances": [
+      {"variants": ["empty", "tail"], "output": "out", "comparison": "exact_bitwise", "atol": 0, "rtol": 0, "nan_equal": "not_applicable", "infinity_policy": "not_applicable", "signed_zero": "bit_pattern_preserved"}
+    ],
+    "boundaries": {
+      "logical_extents": "each tensor has exactly N elements",
+      "out_of_bounds": "no read or write outside [0,N), including padded tiles",
+      "padding": "physical padding, if any, never contributes to a semantic output",
+      "partial_tiles": "clamp every load and store to the remaining logical extent",
+      "empty": "no tensor access when N == 0",
+      "guards": {"owner": "verify_driver", "bytes_per_mutable_output_per_side": 64, "bytes_per_side": 64, "element_count_per_side": "ceil(64 / sizeof(variant output dtype))", "outputs": ["out"], "candidate_config_allowed": false, "empty_rule": "driver supplies exact empty storage; verify no access without fabricating a nonempty comparison"}
+    },
+    "route": {
+      "name": "vector",
+      "basis": "the only device operation is UB-resident fp32 elementwise addition; the empty branch has no device phase",
+      "forbidden_pipes": [],
+      "alternatives": []
+    },
+    "phase_graph": [
+      {"phase_id": "empty_branch", "depends_on": [], "condition": "N == 0", "pipe": "none", "mechanism": "host_selected_zero_launch_noop", "inputs": ["a", "b"], "outputs": ["out"], "residency": "no_tensor_access", "launch_group": "none"},
+      {"phase_id": "load", "depends_on": [], "condition": "N > 0", "pipe": "vector", "mechanism": "extent_clamped_GM_to_UB_copy", "inputs": ["a", "b"], "outputs": ["a_tile", "b_tile"], "residency": {"a": "GM_to_UB", "b": "GM_to_UB"}, "launch_group": "main"},
+      {"phase_id": "add", "depends_on": ["load"], "condition": "N > 0", "pipe": "vector", "mechanism": "installed_fp32_add", "inputs": ["a_tile", "b_tile"], "outputs": ["out_tile"], "residency": {"out_tile": "UB"}, "launch_group": "main"},
+      {"phase_id": "store", "depends_on": ["add"], "condition": "N > 0", "pipe": "vector", "mechanism": "extent_clamped_UB_to_GM_copy", "inputs": ["out_tile"], "outputs": ["out"], "residency": {"out": "UB_to_GM"}, "launch_group": "main"}
+    ],
+    "requested_execution": {
+      "device_profile": "Ascend950PR_9599",
+      "compilation_arch": "c310",
+      "execution_backend": "simulator",
+      "host_backend": "torch",
+      "tensor_residency": "cpu",
+      "device_id": null,
+      "selection": "currently validated simulator default because the user did not choose an execution environment",
+      "explicit_user_choice": false,
+      "fallback_allowed": false,
+      "validation_limitation": "simulator correctness only; no NPU or hardware-performance claim"
+    },
+    "verification": {
+      "mode": "correctness",
+      "independent_oracle": true,
+      "per_variant": ["empty", "tail"],
+      "semantic_output_mapping": ["out"],
+      "driver_supplied_new_output_targets_in_inputs": ["out"],
+      "candidate_replacement_output_allocation": "reject_as_contract_defect",
+      "check_every_mutable_output_guard": true,
+      "zero_launch_assertion": "empty variant performs no JIT launch and no tensor access",
+      "repeat_output_policy": "each launch starts from the variant's declared initial tensors"
+    },
+    "measurement": {
+      "status": "not_requested",
+      "status_by_variant": {"empty": "not_applicable", "tail": "not_requested"},
+      "correctness_dependency": "none",
+      "rules": [],
+      "mutable_snapshot_restore": "outside any measured interval if measurement is later requested"
+    },
+    "tile_family": [
+      {"name": "tile", "binding": "ConstExpr", "meaning": "one-dimensional UB working extent"},
+      {"name": "live_tiles", "binding": "structural", "meaning": "a_tile, b_tile and out_tile coexistence"},
+      {"name": "grid", "binding": "launch_time", "meaning": "derived from nonempty logical extent and selected tile; absent on the empty branch"}
+    ],
+    "constraints": [
+      {"constraint_id": "extent.logical", "kind": "boundary", "rule": "0 <= accessed_index < N for every tensor access", "provenance": "user"},
+      {"constraint_id": "tile.vector.capacity", "kind": "tile", "rule": "sum(sizeof_live_UB_tiles(tile)) <= queried_active_profile_UB_capacity", "provenance": "installed_query"},
+      {"constraint_id": "branch.zero_launch", "kind": "mechanism", "rule": "N == 0 selects the no-launch branch before any positive launch bound is derived", "provenance": "user"}
+    ],
+    "evidence_basis": [
+      {"basis_id": "installed-add-fp32", "kind": "installed_query", "statement": "the installed binary arithmetic contract includes fp32 and UB residency", "source": "installed binary_ops.py common_support_dtypes and op implementation", "informational": true}
+    ],
+    "assumptions": [],
+    "performance": null,
+    "implement_owned": {
+      "numeric_values": ["tile", "nonempty grid", "unroll and legal launch options"],
+      "probe_execution": [],
+      "rule": "derive values within constraints without changing semantics, route, phase graph, or zero-launch behavior"
+    }
+  }
+}
 ```
 
-## Targeted questions
+## 6. Optional full performance contract
 
-Questions are for missing **user semantics**, not hardware implementation. Ask only when
-the answer cannot be inferred from the request or an explicit MVP default. Use plain
-language, one fact per question, and do not emit a partial brief while a question is open.
+Set `performance: null` when no performance objective is requested; correctness never
+depends on ticks or profiler results. When performance is requested, the object must be
+complete before performance delivery. It contains:
 
-| Missing / ambiguous fact | Ask |
+- `metric`: name, unit, and explicit `scope` (`whole_launch` or a named task set), task
+  selection and aggregation. Multi-kernel scope must never silently become the first
+  kernel. Simulator and NPU metrics are never mixed or converted.
+- `variants`: one objective per variant, including direction, baseline/target meaning,
+  applicability and provenance. Do not aggregate away a per-variant regression unless
+  the user supplied that aggregation rule.
+- `promotion`: comparison and acceptance rule, threshold if any, eligible baseline,
+  required evidence and provenance.
+- `noise`: dispersion estimator/rule, repeat or retry policy, inconclusive handling and
+  provenance. Correctness results remain valid during measurement retries.
+- `tie`: tie band/rule and action, with provenance.
+- `measurement`: warmups, samples/repeats, cache/process model, synchronization,
+  snapshot/restore outside the measured interval and raw-evidence requirements.
+- `budget`: trial/time/other task-specific limits and provenance.
+- `no_progress`: precise stopping rule and action, with provenance.
+- `comparability`: same backend, device/execution context and verification contract;
+  cross-backend comparison prohibition and required common re-baseline when the
+  correctness or metric contract changes.
+- `provenance`: origin/rationale for the block as a whole. Every numeric rule also has
+  local provenance (`user`, `default`, or `agent_decision` plus rationale).
+
+There are **no universal thresholds or sample counts**. Design may derive task-specific
+defaults from the requested metric, expected run-to-run variability, baseline quality,
+per-variant goals and budget, but must label each as `default` or `agent_decision` and
+record why it fits this task. If the user has not made the objective clear enough to
+choose a metric or target, ask a plain-language question instead of inventing one.
+
+### Full illustrative performance object
+
+For this hypothetical example only, assume the user supplied the 5% promotion objective
+and 1% tie band, and Design derived the other numeric rules for this task. These are not
+defaults for any other operator.
+
+```json
+{
+  "performance": {
+    "metric": {
+      "name": "device_task_time",
+      "unit": "microseconds",
+      "scope": {"kind": "whole_launch", "task_selection": "all device tasks belonging to the launch", "aggregation": "sum over all selected tasks, then median across samples"},
+      "provenance": "user requested whole-operator device time"
+    },
+    "variants": [
+      {"variant_id": "tail", "objective": {"direction": "minimize", "target": "median whole-launch time no greater than 0.95 times the eligible baseline", "baseline": "the separately verified task baseline on the same execution context", "provenance": "user"}}
+    ],
+    "promotion": {"rule": "promote only when every requested variant meets its objective and correctness remains pass", "minimum_relative_improvement": 0.05, "inconclusive_action": "do_not_promote", "provenance": "user"},
+    "noise": {"rule": "repeat when the relative median absolute deviation exceeds 0.03", "dispersion_threshold": 0.03, "max_measurement_retries": 2, "after_retries": "measurement_inconclusive_without_changing_correctness", "provenance": "agent_decision: short task with observed run-to-run variability; local to this example"},
+    "tie": {"rule": "relative metric differences no greater than 0.01 are ties and do not promote", "relative_band": 0.01, "provenance": "user"},
+    "measurement": {"warmups": 2, "samples": 7, "repeats": 3, "statistic": "median", "process_model": "fresh process per repeat", "cache_policy": "compile once, warm cache before measured repeats", "synchronization": "synchronize before output capture and interval completion", "mutable_snapshot_restore": "before every launch and outside the measured interval", "raw_evidence": "retain every task record and effective environment", "provenance": "agent_decision: balances repeat cost and this task's measurement noise; not a universal default"},
+    "budget": {"max_trials": 6, "max_wall_clock_minutes": 20, "provenance": "agent_decision: user requested a short bounded optimization attempt"},
+    "no_progress": {"rule": "stop after 2 consecutive complete trials with no promotable improvement", "max_consecutive_trials": 2, "action": "retain the last correct incumbent and report the trials", "provenance": "agent_decision: local budget allocation for this example"},
+    "comparability": {"same_execution_backend": true, "same_device_profile_and_arch": true, "same_host_backend_and_residency": true, "same_verification_contract": true, "cross_backend": "forbidden", "contract_change": "common_rebaseline_or_no_comparison"},
+    "provenance": {"source": "mixed_user_and_agent_decision", "rationale": "illustrates a complete task-specific performance contract; copying its numbers to another task is forbidden"}
+  }
+}
+```
+
+Adding or changing this block requires a new brief revision. When semantics, structure,
+code and configuration are unchanged, it is a non-structural revision: no structural
+counter increment or Implement synchronization is implied, but Verify must establish an
+eligible baseline and fresh comparable evidence.
+
+## 7. Targeted questions
+
+Questions concern only user semantics or goals. Ask one fact per question, batch only
+independent facts, quote an ambiguous sentence where useful, and emit no partial brief
+while a question is open.
+
+Publish each question as immutable `runs/reports/<report_id>/report.json` with `id`,
+`kind=question`, `next_owner=design`, `answered=false`, the current brief hash when one
+exists, and the plain-language `question`. Attach it to STATE and produce
+`needs_user_input/null` through the canonical contract. Record the user's answer in
+`request.md`; the subsequent STATE overlay uses `answered=true,next_stage=design` while
+the report bytes remain unchanged. Counters and report routing metadata are not brief
+contract fields.
+
+| Missing / ambiguous fact | Plain-language question pattern |
 |---|---|
-| dtype of a required tensor | "Which dtype should `<tensor>` use? This MVP currently publishes fp16 templates; dtype is needed for feasibility and correctness." |
-| concrete shape(s) | "What are the concrete shapes/variants? The tile family and boundary checks depend on them." |
-| mathematical semantics | "Which exact operation should be computed? The current request leaves `<operator>` ambiguous." |
-| layout / transpose | "Should tensors be contiguous row-major? If a transpose is intended, describe it explicitly; this MVP does not silently assume one." |
-| broadcast semantics | "How should `<tensor>` broadcast — per-row, per-column, or scalar? This affects the reference and output shape." |
-| reduction axis | "Which axis is reduced, and should the reduced dimension be kept? This changes the output shape." |
-| user-specific non-default correctness requirement, if and only if it is ambiguous | "Do you have a specific non-default correctness contract that you require? If not, the labelled MVP default is used and recorded, with no tolerance question." |
-| output overwrite/accumulate | "Should the output be overwritten, or accumulated into (`C += …`)? This changes accumulator initialization." |
+| math or output set | “Which exact values should the operator return, and how are they calculated?” |
+| shape or variants | “What shapes or shape variants must be supported?” |
+| dtype or exact representation | “Which dtype and exact output representation should `<name>` use?” |
+| layout/transpose/broadcast | “How should `<tensor>` be laid out and broadcast into the calculation?” |
+| reduction | “Which axis is reduced, should that axis remain in the output, and what is the empty-domain result?” |
+| mutation/accumulation | “Should the output be new, overwritten in place, or accumulated from its initial values?” |
+| duplicate indices/determinism | “When indices repeat, must updates be exact regardless of order, or is a specific order required?” |
+| special values | “Can inputs include NaN, infinity, or signed zero, and how should those cases compare?” |
+| approximate comparison | “What numerical error is acceptable for each output, if exact equality is not required?” |
+| zero extent | “For an empty `<extent>`, should the operator return an empty result, an identity value, or something else?” |
+| performance intent | “Is correctness alone sufficient, or which result should be faster and by what task-level objective?” |
 
-Rules:
+Never ask about Cube versus Vector, residency, tile sizes, `cv_ratio`, `DistribMode`,
+`cv_strategy`, launch grouping, compiler options, or other implementation details.
 
-- **One question, one fact.** Batch only genuinely independent missing facts.
-- **Never guess and record it later.** A guessed dtype or semantic contract produces a
-  brief that Implement cannot detect as wrong.
-- **Quote the ambiguous sentence** when one exists; if a fact is simply absent, name the
-  missing field instead of inventing a quotation.
-- **Questions suspend output.** Emit `DESIGN_REPORT.md` with `needs_user_input`; no
-  partial brief is produced.
-- **Do not ask about Cube vs Vector, unit placement, tile sizes, `cv_ratio`,
-  `DistribMode`, `cv_strategy`, or other hardware details.** These belong to Design.
+## 8. Route recheck on structural backtrack
 
-## Candidate validation path
-
-An explicit user request to validate a candidate recipe creates a complete,
-revisioned **evaluation-only candidate brief** with `status=candidate_recipe`. It has
-math, shapes/dtypes, reference, variants, artifact identity and candidate provenance.
-It follows the same Implement → Verify ownership and defect rules as a production brief.
-
-Before authoritative Verify/acceptance passes, the candidate is not supported. Passing
-produces `promotion_evidence` for a future extension and does not silently add a fourth
-public template to this MVP. Failure follows the same defect/terminal lifecycle.
-
-## Route-recheck on structural backtrack
-
-A structural defect report from Verify can invalidate the route itself (e.g. a fusion
-the platform cannot express, or a `cube` brief that actually required Vector work).
-When that happens, re-run this decision procedure against the *defect evidence + the
-original spec*, revise whichever test was misjudged, and reissue the full brief — per
-SKILL.md's structural-backtrack rule.
+A structural defect can invalidate the route, transfer, output mapping, mutation model,
+or empty-branch behavior. Re-run semantic extraction only for clarified facts, then
+repeat capability query and legal-route enumeration against the original request plus
+the defect evidence. Reissue the complete JSON contract and dependent prose. Preserve
+constraint IDs whose meanings did not change and identify any replaced IDs explicitly.
