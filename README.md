@@ -1,95 +1,108 @@
 # pyasc-skills
 
 A standalone three-skill project for creating new AscTile operators through a generic
-`Design → Implement → Verify` pipeline driven by operator semantics and installed
-capabilities.
+`Design → Implement → Verify` pipeline driven by operator semantics and installed capabilities.
 
-The user supplies the operator semantics, shapes, dtypes, mutation and correctness
-requirements. The agent owns capability queries, structural dataflow, residency, tiling,
-implementation and independent verification. No knowledge of Cube/Vector, MLIR, IR or
-generated AscendC is required. There is no operator-name registry, template allowlist, or
-special validation request that permits an otherwise ordinary new operator.
+The user supplies operator semantics, shapes, dtypes, mutation rules, correctness requirements,
+and any requested execution scope. The agent owns capability queries, structural dataflow,
+residency, tiling, implementation, and independent verification. No knowledge of Cube/Vector,
+MLIR, IR, or generated AscendC is required. No operator-name registry, template allowlist, or
+special validation request permits an otherwise ordinary new operator.
 
-`Ascend950PR_9599` / C310 is the **currently validated device profile**, in the validated
-simulator environment. It is not a product-scope, activation, or route boundary. Another
-installed profile receives an explicit environment/capability limitation until validated;
-it does not make a new-operator request `out_of_scope`. Device profile, compilation
-architecture, execution backend, host backend and tensor residency are separate execution
-facts.
+`Ascend950PR_9599` / C310 is the **currently validated device profile** in the validated simulator
+environment, not a product-scope, activation, or route boundary. Another installed profile receives
+an explicit environment/capability limitation until validated. Device profile, compilation
+architecture, execution backend, host backend, and tensor residency are separate execution facts.
 
-## Skills and pipeline
+## Skills and temp-only pipeline
 
 | Skill | Stage | Responsibility |
 |---|---|---|
-| `asctile-design-operator` | Design | Turn a semantically complete request into a complete capability-driven brief, ask a targeted user question, or report installed-evidence infeasibility |
-| `asctile-implement-operator` | Implement | Produce `operator.py + CONFIG.json`, with kernels/helpers and the single `launch` boundary, plus non-authoritative compile/smoke evidence |
-| `asctile-verify-operator` | Verify | Generate the independent per-run driver/oracle, validate compile/execution/correctness and requested measurement, classify evidence, and own Deliver |
+| `asctile-design-operator` | Design | Produce a complete human Markdown brief in session temp, ask a targeted question, or return installed-evidence infeasibility |
+| `asctile-implement-operator` | Implement | Produce only a source-only working `operator.py` in session temp plus disposable non-authoritative diagnostics |
+| `asctile-verify-operator` | Verify | Independently derive and run `test_operator.py`, audit route/source/correctness and requested measurement, and atomically publish only a supported candidate |
 
-Deliver is Verify's accepted scoped result, not a fourth skill. There is no orchestrator.
-Implement smoke is diagnostic only; it does not deliver a candidate or supply an
-authoritative measurement.
+Deliver is Verify's accepted scoped result, not a fourth skill. No orchestrator or Tune skill is
+part of Patch 3. Implement diagnostics never deliver a candidate or supply an authoritative
+measurement. See [Design](skills/asctile-design-operator/SKILL.md),
+[Implement](skills/asctile-implement-operator/SKILL.md), and
+[Verify](skills/asctile-verify-operator/SKILL.md).
 
-### Capability-driven Design
+### Session workspace and sole user deliverable
 
-Design starts with exact semantics, queries the installed pyasc operations and active-profile
-capabilities, enumerates legal `vector | cube | cube_vector` structures, and synthesizes a
-complete phase graph, residency, output mapping, tile-family constraints and independent
-correctness contract. `cube_vector` covers any structure using both pipes, including
-multi-kernel and Cube→Vector→Cube phase graphs.
+The ordinary session-temp workspace contains exactly three files:
 
-A missing worked example is not infeasibility. Design emits `complete` for a legal new
-operator, asks a plain-language question when user semantics are missing, and reserves
-`infeasible` for a demonstrated installed API/platform contradiction. Uncertain mechanisms
-receive an early compile-probe plan; Design itself neither compiles nor chooses final
-tile/grid values.
+```text
+<session-temp>/pyasc/<run-id>/
+  brief.md
+  operator.py
+  test_operator.py
 
-The brief's machine-readable contract covers multi-output, in-place/accumulate, zero-launch
-no-op, exact integer/bool, per-task precision, NaN/Inf, determinism and zero extents.
-Performance terms are optional, task-specific and provenance-labelled; correctness never
-depends on measurement.
+<session-temp>/cache/<run-id>/
+<session-temp>/smoke/<run-id>/
+<session-temp>/profiler/<run-id>/
+<session-temp>/capture/<run-id>/
+<session-temp>/evaluation/<run-id>/
+
+<user-output>/
+  operator.py
+```
+
+`brief.md` is Design-owned, working `operator.py` is Implement-owned, and `test_operator.py` is
+Verify-owned. Cache, smoke, profiler, capture, and evaluation output use sibling temp locations,
+never additional files in the three-file workspace. `<user-output>` is an explicitly selected user
+destination or the current user-session CWD. Session temp is never inside `<user-output>`;
+`<user-output>` is never inside session temp. Use harness session temp or a disjoint directory
+under `/tmp`; do not use `<CWD>/.tmp` when the CWD is `<user-output>`.
+
+Only `operator.py` is added to `<user-output>` after a supported full-suite PASS. Candidate failure,
+a targeted question, `INVALID_VERIFY`, `NOT_RUN`, `VALIDATION_ONLY`, mandatory
+`MEASUREMENT_UNSATISFIED`, missing overwrite permission, and every unsupported scope leave existing
+user files unchanged. Unrelated user files are never removed or modified. No default auxiliary
+output, persistent counter, handoff record, or recovery protocol is created.
+
+`brief.md`, `test_operator.py`, and the executable check are session-scoped. Temp cleanup may delete
+`brief.md`, `test_operator.py`, and the workspace containing the executable check; none of these is
+durable evidence. Saving either `brief.md` or `test_operator.py` requires a separate explicit
+request and an explicit destination.
+
+Session-local backtracking uses ordinary stage calls. Limits are at most two failed same-signature
+local hypotheses, two structural reissues, and two uncertain reductions. Exhaustion stops edits and
+returns the reason plus raw output as an ordinary response.
 
 ## Quick start
 
-1. Use a supported Linux AArch64 or x86_64 target from the selected wheel manifest and a
-   matching CPython/glibc environment. A dedicated venv is recommended, not required.
+1. Use a supported Linux AArch64 or x86_64 target from the selected wheel compatibility list and
+   a matching CPython/glibc environment. A dedicated venv is recommended, not required.
 2. Install the package without co-installing `pyasc` and `pyasc-dev`:
 
    ```bash
    python -m pip install --pre pyasc-dev
    ```
 
-   The package dependencies are `pybind11==2.10.3`, `numpy<2`, and `typing_extensions`.
-   Kernel execution also needs a C++17 compiler (for example `g++`) and matching Python
-   development headers.
-3. For the currently validated simulator profile, configure CANN and its simulator library:
+   Package dependencies are `pybind11==2.10.3`, `numpy<2`, and `typing_extensions`. Kernel
+   execution also needs a C++17 compiler and matching Python development headers.
+3. For the currently validated simulator profile, configure CANN and the simulator library:
 
    ```bash
    source <CANN_INSTALL>/set_env.sh
    export LD_LIBRARY_PATH="$ASCEND_HOME_PATH/tools/simulator/Ascend950PR_9599/lib:${LD_LIBRARY_PATH:-}"
    ```
 
-4. Expose the three directories under `skills/` to your agent harness, using the harness's
-   normal skills-loading mechanism. If no such mechanism is available, point the agent at
-   the repository root and let it read those skills directly.
-5. Ask for a new operator in plain language (for example, `out = a + b` with fp16 tensors).
-   The agent creates `request.md`, `brief.md`, `operator.py`, `CONFIG.json`, and `STATE.json`
-   through the pipeline. Verify publishes immutable run evidence and an authoritative RESULT;
-   the top-level `RESULT.md` is only its optional convenience copy.
+4. Expose the three directories under `skills/` through the agent harness's normal skills-loading
+   mechanism. Without such a mechanism, point the agent at the repository root for direct reads.
+5. Ask for a new operator in plain language. Design creates the temporary human brief, Implement
+   creates the temporary source-only candidate, and Verify creates the temporary independent test.
+   Only a supported candidate reaches user output.
 
-**Do not run Python from a task workdir without `-I`.** A candidate `operator.py` can otherwise
-shadow Python's standard-library `operator` module. Use the canonical `python -I` invocation and
-an arbitrary CWD outside task, submission, and run directories.
+The pipeline uses the user's configured environment and does not install packages or modify CANN.
+A missing prerequisite produces `NOT_RUN`/exit 3 when authoritative execution cannot run. Explicit
+remediation requires fresh preflight and a fresh full Verify without backend substitution.
 
-The pipeline uses the user's configured environment. It does not install packages or modify
-CANN by itself. If a prerequisite is missing, it records `environment_failed` without a
-substituted backend or a new candidate result. After explicit remediation, Verify re-runs
-preflight and resumes the exact route recorded by canonical STATE.
+## Source-only candidate and exact launch boundary
 
-## Candidate artifact and exact launch boundary
-
-A submission is exactly **`operator.py + CONFIG.json`** plus its brief/content identity.
-`operator.py` is one self-contained module with one or more `@asctile.jit` kernels/helpers,
-no sibling candidate imports, and exactly this public keyword-only boundary:
+A candidate is one self-contained `operator.py` module with one or more `@asctile.jit`
+kernels/helpers, no sibling candidate imports, and exactly the following public boundary:
 
 ```python
 from collections.abc import Mapping
@@ -99,205 +112,199 @@ from typing import Any
 def launch(
     *,
     inputs: Mapping[str, Any],
-    config: Mapping[str, Any],
     variant: str,
 ) -> Mapping[str, Any]:
     ...
 ```
 
-`inputs` contains the brief-named runtime tensors/scalars plus driver-supplied output targets
-under every declared `new_output` name. The Verify-generated driver allocates each such output
-with **64 bytes per side** of guards, deriving guard elements from its actual dtype. The
-candidate fills and returns the identical supplied tensor; candidate-owned replacement or
-new-output allocation is a contract defect. Existing in-place/accumulated inputs are restored,
-not replaced, and zero-launch outputs retain exact declared empty storage. Guard configuration
-and evidence remain Verify-owned and never enter candidate CONFIG/bookkeeping. `config` is the
-full effective mapping for the selected variant. The return mapping contains **all** semantic
-outputs, including auxiliary, mutated and in-place outputs. Every JIT launch is inside `launch`;
-multi-kernel, multi-launch, multi-output, mutation and zero-launch implementations use the same
-boundary.
+`variant` is required even for one variant. An unknown variant raises `ValueError` before JIT
+launch and tensor access. All final tiles, unroll choices, JIT options, launch values, and
+per-variant values live only in `operator.py` as source constants, literal tables, or runtime
+derivations. The candidate never reads external values, external files, the brief, the test, or
+environment variables.
 
-The candidate has no protocol-facing `main`, standard script guard, candidate CLI, input
-generator, oracle, measurement loop, RESULT/STATE access, or task/run/report/cache
-bookkeeping. Candidate-printed PASS, ticks, profiler files and timing labels are never
-authoritative.
+`inputs` contains brief-named runtime tensors/scalars plus Verify-supplied output targets under
+every declared `new_output` name. The test allocates each mutable output with **64 bytes per side**
+of guards, deriving guard elements from the actual dtype. The candidate fills and returns the
+identical supplied tensor; candidate-owned replacement or new-output allocation is a contract
+defect. Existing in-place/accumulated inputs retain supplied storage and are restored by the test.
+Zero-launch outputs retain exact declared empty storage. The return mapping contains **exactly the
+declared semantic output set, with no missing or extra keys**, including auxiliary, mutated, and
+in-place outputs. Every JIT launch is inside
+`launch`; multi-kernel, multi-launch, multi-output, mutation, and zero-launch implementations use
+the same boundary.
 
-`CONFIG.json` uses the `values.shared` and `values.variants` envelope. The driver deep-copies
-`shared`, then applies the selected variant's top-level replacements without recursive merge
-or list concatenation. Every brief variant has an override object, possibly empty. Patch 2
-has no `tuning_surface` field.
+The candidate has no protocol-facing entrypoint, candidate CLI, input generator, oracle,
+measurement loop, backend/profile selection, environment mutation, or bookkeeping. Candidate
+self-PASS, ticks, profiler output, and timing labels are never authoritative. A module or `launch`
+docstring states purpose, accepted variant names, input/output names, a minimal call example, and
+the supplied-output expectation, so the public call needs no temp brief or test. The minimal call
+example uses `importlib` under a non-shadowing module name and never relies on `import operator`.
 
-## Verify-owned driver and exact CLI
+When the default `<user-output>` is the current user-session CWD, the delivered filename can shadow
+Python's standard-library `operator` module. Unrelated scripts from that directory must use
+`python -I` or `python -P`, or keep the delivered file in a dedicated directory and import it under
+a non-`operator` module name. Pipeline candidate import remains the unique hash-derived
+`pyasc_submission_<sha256(operator.py)[:16]>` name.
 
-Verify owns the [canonical driver/oracle recipe](skills/asctile-verify-operator/references/harness.md).
-For each process invocation, a fresh immutable `verify_driver.py` and `verify_oracle.py` are
-generated from that recipe into the invocation's run directory. Implement uses the same
-recipe only for non-authoritative smoke under `runs/smoke/`; it does not own a canonical
-harness or reuse a smoke driver for authoritative Verify.
+## Independent Verify and canonical command
 
-The canonical driver CLI is exactly:
+Verify owns the [independent test recipe](skills/asctile-verify-operator/references/harness.md).
+Verify writes one stable plain-Python test before reading candidate internals. The original request
+and human brief determine deterministic inputs, fixed known-answer controls, negative comparator
+controls, and the independent oracle. `BRIEF_SHA256` binds the complete brief bytes;
+`REQUESTED_BACKEND` binds the selected backend. Runtime performs only the stale-byte check and
+never parses Markdown as serialized data.
+
+Each variant runs in a separate process from an arbitrary CWD with an external cache. Candidate
+import uses a unique hash-derived module name, never Python's standard-library `operator` module.
+Candidate stdout/stderr are captured at fd 1/2 and restored in `finally`; candidate output is never
+a verdict. Preserve raw exit, raw stdout, and raw stderr for every process.
+
+The canonical per-variant command is:
 
 ```bash
-python -I <run_dir>/verify_driver.py \
-  --brief /absolute/path/brief.md \
-  --submission-root /absolute/path/to/submission \
-  --output /absolute/path/to/run_dir \
-  --mode smoke|verify \
-  --backend simulator|npu \
-  --variant <brief-variant-name>
+env \
+  -u ASCTILE_INTERPRET \
+  -u PYASC_TEST_AUTOTUNE \
+  -u PYASC_PRINT_IR \
+  -u PYASC_PRINT_AUTOTUNE \
+  -u PYASC_DUMP_PATH \
+  -u ASCENDC_DUMP \
+  -u PYASC_DRY_RUN \
+  -u PYTHONPATH \
+  PYASC_CACHE_DIR="/absolute/session-temp/cache/run-id" \
+  python -I -B /absolute/session-temp/pyasc/run-id/test_operator.py \
+    --operator /absolute/session-temp/pyasc/run-id/operator.py \
+    --brief /absolute/session-temp/pyasc/run-id/brief.md \
+    --backend simulator \
+    --variant tail
 ```
 
-Each submission/variant runs in a separate process. The driver imports the candidate under a
-unique submission-derived module name, invokes only `launch`, independently generates inputs
-and reference outputs, captures every output and guard, reads simulator ticks or NPU profiler
-records itself, and writes hash-bound run evidence only. Verify authors RESULT separately.
-The deterministic environment scrub, intentional dry-run exception, arbitrary-CWD rule and
-cache/process requirements are part of the canonical recipe; no explicit backend is silently
-replaced.
+All of `--operator`, `--brief`, `--backend`, and `--variant` are required. The backend must match
+`REQUESTED_BACKEND`. Explicit `--compile-only` is the only intentional dry-run mode, uses
+`PYASC_DRY_RUN=1`, and is incompatible with `--measure`. `--measure` requires a complete explicit
+performance contract in the brief. Targeted diagnostics never substitute for all required variants
+and the route/source audit.
 
-## STATE, RESULT, and immutable artifacts
+### Terminal exits and scopes
 
-```text
-<task-workdir>/
-  request.md
-  brief.md
-  operator.py
-  CONFIG.json
-  STATE.json
-  RESULT.md                         # optional Verify-authored convenience copy
-  runs/
-    reports/<report_id>/report.json # immutable report body
-    publications/<tx_id>/           # immutable full staged successor
-    archive/<tx_id>-incumbent/      # full pre-publication byte copies
-    smoke/<run_id>/                 # non-authoritative Implement smoke evidence
-    <run_id>/RESULT.md              # immutable authoritative Verify result
-```
+| Exit | Test-owned marker | Meaning and publication rule |
+|---:|---|---|
+| 0 | `VERIFY_VARIANT_PASS` | Supported requested-scope PASS only; all variants and route/source audit are required before publication |
+| 1 | `VERIFY_CANDIDATE_FAIL` | Valid candidate/contract failure; no publication |
+| 2 | `INVALID_VERIFY` | Invalid test/oracle/command/stale brief/procedure; no candidate backtrack or publication |
+| 3 | `NOT_RUN` | Required backend/environment did not run; no fallback or publication |
+| 4 | `MEASUREMENT_UNSATISFIED` | Requested measurement is unavailable, failed, or inconclusive; exit 4 never publishes |
+| 5 | `VALIDATION_ONLY` | Explicit limited evidence only; never supported PASS or ordinary publication |
 
-The [canonical STATE contract](skills/asctile-verify-operator/references/state.md) is the only
-normative lifecycle and publication procedure. `STATE.json` is the sole routing authority;
-RESULT, brief prose, report filenames and directory enumeration have no independent routing
-vote. `STATE.current_result` points to an immutable authoritative run RESULT and binds its
-SHA256, scope, correctness and measurement values. Its scope token is exactly
-`compile_only`, `correctness`, `performance`, or `validation_only`, with the outcome rules
-defined only in that canonical reference.
+Every terminal marker carries variant, backend,
+`scope=correctness|compile_only|performance|validation_only`, brief hash, operator hash, and
+`tested_test_sha256`. Missing or mismatched markers are invalid verification, including exit 0
+without an exact supported
+PASS marker. Compile-only establishes no runtime correctness claim. Correctness never depends on
+measurement. Validation-only is never supported PASS.
 
-Top-level `RESULT.md`, when present, is Verify's byte-identical convenience copy of
-`current_result.path`. It has no routing authority. Implement never writes an authoritative
-or draft RESULT. Verify never edits `operator.py`, `CONFIG.json`, or `brief.md`.
+After measurement exit 4, any correctness-only delivery requires prior brief permission and a
+separate fresh full correctness-scope suite with exit 0 and exact
+`VERIFY_VARIANT_PASS scope=correctness` markers for every variant, followed by the route/source
+audit at one tested hash. Mandatory performance cannot silently downgrade to correctness.
 
-Submission identity is derived from the brief/code/config content hashes; the absolute
-`submission.root` locates execution but is not an identity input. A new task starts at revision
-0 with `submission:null` until its first candidate. Every successor, including the first, uses
-staged pending publication; final revision is pending+1=previous+2. The first Design successor
-may contain only brief/final STATE, and its archive manifest explicitly records an absent
-incumbent. Otherwise every applicable successor artifact is staged, the old incumbent is
-archived before destructive writes, and final STATE is committed last. Reconciling a known
-pending transaction completes only missing/mismatched copies and never repeats an accepted
-measurement. Unknown or corrupt authoritative content fails closed to the typed repair owner;
-normal no-brief/pre-candidate nullability is not corruption, and unknown unreferenced orphans
-remain inert.
+## Tested-hash binding and atomic publication
 
-## Backend selection and comparability
+The first supported PASS marker fixes `tested_operator_sha256`; all other variants and the
+route/source audit must match `tested_operator_sha256`. Any source mismatch invalidates the whole
+suite and requires fresh full Verify. Immediately before publication, recheck temporary
+`operator.py` against `tested_operator_sha256`.
+
+Hash `test_operator.py` before every process. The first supported PASS also fixes
+`tested_test_sha256`; every later supported-PASS marker/run and the route/source audit must use
+byte-identical `test_operator.py` at `tested_test_sha256`. Any test edit after any variant result invalidates
+the whole suite and requires a fresh full suite; no mixed-suite publication is permitted.
+Immediately before publication, recheck `test_operator.py` against `tested_test_sha256` as well.
+
+Publication requires a supported full-suite PASS, a passing route/source audit at the same tested
+source and test hashes, and separate explicit overwrite permission for any existing destination.
+Publication writes hidden sibling temp `.operator.py.<random>.tmp` on the destination filesystem,
+closes `.operator.py.<random>.tmp`, and compares the SHA256 of `.operator.py.<random>.tmp` against
+`tested_operator_sha256`. Exclusive `mkstemp` normally yields mode 0600: before `os.replace`, set an
+appropriate normal mode for a new file while respecting umask, or preserve the authorized existing
+destination mode. Then use one atomic `os.replace` to publish only `operator.py` to `<user-output>`.
+Delivered bytes must match `tested_operator_sha256`.
+
+On any copy/write/hash/rename or mode-setting error, remove the temp file and preserve the
+destination byte-identical. No auxiliary publication record is created. A hard crash between sibling write and
+atomic replacement is outside the Patch-3 recovery claim.
+
+## Backend selection and metric boundaries
 
 Human-facing documentation calls the backends **simulator** and **NPU**.
-`asctile.Backend.Model` and `asctile.Backend.NPU` are installed API enum names, not separate
-human-facing backend names. Availability and validation are distinct. The current evaluation
-host has **NPU acceptance `not_run`**: no NPU kernel, output, profiler result, PASS or hardware
-performance is claimed.
+`asctile.Backend.Model` and `asctile.Backend.NPU` are installed API enum names. Availability and
+validation are distinct.
 
-Verify applies this selection matrix before an authoritative run:
+- An explicit simulator or NPU request selects only the requested backend. An unavailable explicit
+  backend produces `NOT_RUN`/exit 3 without fallback, substituted evidence, or publication.
+- Without an explicit choice, select only an actually available and validated backend. With both
+  validated backends available, correctness defaults to simulator. Performance defaults to NPU only
+  after NPU procedure acceptance; otherwise use simulator with an explicit simulator-relative
+  limitation.
+- Available-but-unvalidated NPU permits only separately consented validation-only evidence with
+  `VALIDATION_ONLY`/exit 5. Such evidence is not supported correctness, performance, or backend
+  acceptance.
+- Simulator ticks are simulator-relative whole-launch evidence, never hardware latency. NPU task
+  time is the selected device metric, not automatically application wall time. Simulator and NPU
+  samples, scopes, and statistics are never mixed, converted, aggregated, or compared.
+- Multi-kernel measurement never silently selects the first kernel. Explicit source-derived task
+  selectors and the brief's exact metric scope are required for any named task set.
+- On the current evaluation host, NPU acceptance remains `not_run`, never PASS. Simulator evidence
+  cannot establish an NPU kernel result, numerical correctness, profiler result, or hardware
+  performance.
 
-| Request and actual capability | Selection and permitted outcome |
-|---|---|
-| Explicit simulator or NPU | Select only that backend. If unavailable, publish `environment_failed` without fallback and preserve exact resume state. |
-| No explicit choice; exactly one validated backend available | Select that backend and retain its explicit execution identity. An available-but-unvalidated backend does not satisfy this row. |
-| Both validated; correctness scope | Default to simulator unless NPU was explicitly requested. |
-| Both available; performance scope | Default to NPU only when its procedure is validated. Otherwise use simulator with an explicit simulator-relative limitation, never an NPU/hardware-performance claim. |
-| NPU available but unvalidated | Only an explicitly marked `validation_only` run is possible. A limited `scope=validation_only` outcome additionally requires separate user consent; neither is a supported PASS or authoritative performance. |
-| No validated runtime available | Only a pre-authorized compile-only limited outcome is possible when compilation works; otherwise `environment_failed`. |
+## Explicit extensions
 
-Simulator ticks and NPU task-time records are never mixed, converted, compared, or aggregated.
-A simulator tick interval is simulator-relative whole-launch evidence, not hardware latency.
-NPU task time is the explicitly selected device metric, not automatically application wall
-time. Cross-backend performance comparison is forbidden.
+Only an explicit user choice of `audit` or `performance_comparison`, together with an explicitly
+selected `<evidence-dir>` outside default user output, permits loading
+[the explicit-extension contract](skills/asctile-verify-operator/references/profiles.md). Ordinary
+requests never load that contract and create no extension evidence. Ordinary words and legacy
+filenames activate nothing. Extension evidence never changes the executable verdict, tested-hash
+binding, routing, or publication gate.
 
-Comparability is content-derived. Brief/submission/execution identities, the environment
-fingerprint and verification fingerprint must establish the same applicable task, metric
-scope and execution/verification contract. Generated driver/oracle source hashes remain
-run-integrity evidence and do not redefine comparability. No protocol identifier or revision
-field supplies a comparison shortcut. Cross-generation performance comparison additionally
-requires the full-equivalence rules in the evaluation workspace's `MIGRATION.md`.
+A single requested measurement without comparison or durable evidence uses `--measure` and the
+session transcript only. Audit and performance-comparison capabilities remain separately activated
+and separately destination-bound.
 
-## Targeted reference loading
+## Historical Patch-2 evidence and migration
 
-References are loaded by need, not by browsing the whole repository:
+Patch 2 used a persistent multi-artifact task directory, external candidate values, generated
+per-run verification sources, and a separate routing lifecycle. Those old artifact protocols are
+historical only. Patch 3 neither loads nor automatically migrates the old protocols, and Patch-2
+clean-room, crash, backend, or publication PASS results never become Patch-3 PASS.
 
-- Design and Implement load the canonical STATE contract through the explicit cross-skill
-  pointer `skills/asctile-verify-operator/references/state.md`.
-- Implement loads
-  `skills/asctile-verify-operator/references/harness.md` only when materializing smoke, plus
-  its selected route reference set.
-- Verify loads its canonical STATE and harness references, only the selected route checklist,
-  and only the selected backend reference.
-- A selected route reference may name a conditional additional mechanism reference. In
-  particular, mixed-route Implement guidance may require `vector.md` for a Vector mechanism
-  not covered by `cube-vector.md`; that targeted read is allowed and is not browse-all.
+Preserved V9 and Patch-2 workdirs, logs, hashes, and evidence remain unchanged and prove only the
+recorded old cases. Continuing an old task requires an explicit new Patch-3 temp workspace, a human
+brief containing the semantics, source-only candidate values, the exact two-argument boundary, and
+fresh independent Verify. No legacy adapter or mass migration is provided.
 
-These pointers share contracts without transferring artifact ownership.
+The preserved simulator `tile=1,grid>1` observation remains bound to the recorded fp16 grid-stride
+UB-add source, `Ascend950PR_9599`, and simulator environment. The grid=1 workaround and tile=2
+multi-block controls were exact only for that recorded structure. A later historical reduction
+found a different unwritten-count pattern. Neither observation is a global law, an NPU fact, an
+automatic candidate defect, or new Patch-3 backend acceptance. Measurement noise remains separate
+from correctness.
 
-## Historical V9 evidence and current fixtures
+Static contract checks and controlled generic-Python fixtures are not real simulator/NPU operator
+acceptance or executable extension acceptance. Fresh acceptance must state actual scope, commands,
+process results, tested hash, backend limitations, and any not-run boundary without inferring PASS
+from historical evidence.
 
-V9 is frozen historical evidence at
-`/home/artyomka/repos/work/test_skills/mvp/mvp-publication-v9`, indexed by its preserved
-`acceptance-results.md`. Its three published templates were delivered on the recorded
-`Ascend950PR_9599` simulator environment, and a second model reproduced those narrow template
-runs. It also contains arbitrary-CWD, selector, wrong-output, environment and materialized
-state fixtures. Those results do **not** prove generic operator acceptance, current STATE
-publication, real crash atomicity, generalized semantics, or NPU support. V9 bytes, historical
-protocol strings, logs and hashes are not rewritten; old workdirs are not silently migrated.
+## Deferred Tune boundary
 
-Patch-2 evaluation evidence is rooted at
-`/home/artyomka/repos/work/test_skills/mvp/generic-pipeline-patch2`. Its `evidence-index.md`
-links the preserved Task-1…Task-7 records and their evidence levels. Task-8 navigation and the
-current clean-room/crash/backend results are in
-[`acceptance-results.md`](/home/artyomka/repos/work/test_skills/mvp/generic-pipeline-patch2/acceptance-results.md),
-including its clarification-boundary addenda and links to the final review records. In particular:
+Patch 3 contains only Design, Implement, and Verify. The pre-Patch-3 Tune plan is incompatible
+as-is and is neither edited nor implemented by Patch 3. Tune remains a deferred rebase boundary,
+not an implemented or accepted capability.
 
-- `artifact-cases.md` / `artifact-green-results.md` record generic artifact and simulator
-  correctness fixtures, not requested performance or NPU acceptance.
-- `verify-cases.md` and `backend-cases.md` retain their explicit controller status; pending or
-  not-run rows are not PASS.
-- `route-boundary-cases.md` binds installed queries, directed real nested-Cube compile/runtime
-  checks and the controlled simulator observation to their exact scope.
-- `MIGRATION.md` defines archival and explicit revalidation for historical workdirs.
-
-### Limitations that must remain distinct
-
-- **Simulator tile=1 correctness observation:** for the recorded fp16 grid-stride UB-add
-  source on `Ascend950PR_9599` simulator, `tile=1` with `grid>1` left output sentinels
-  unwritten. The grid=1 workaround and tile=2 multi-block controls were exact. Fresh Task-6
-  reduction reproduced the observation but found a different unwritten count for N=3/grid=3.
-  This is a controlled correctness observation bound to its source/profile/backend, not a
-  global law, an NPU fact, or automatic proof of a candidate defect.
-- **Measurement noise:** the separate historical three-element grid=1 workaround produced
-  correct, bit-identical outputs but its two-process tick medians failed that historical
-  task's reproducibility rule. That is a measurement-only limitation, not the unwritten-output
-  correctness observation above. In the current contract, valid noise preserves an
-  independently established `correctness=pass` and follows the scoped retry/exhaustion rules.
-- **NPU:** current-host acceptance is `not_run`, never PASS. Simulator evidence cannot fill an
-  NPU result.
-- **Generality and residual acceptance:** narrow V9 templates and directed Patch-2 fixtures are
-  evidence only for their recorded cases. Task 8 has completed the recorded diverse clean-room,
-  real crash and backend acceptance; `acceptance-results.md` distinguishes fresh, controlled and
-  not-run evidence. NPU execution remains `not_run`, and performance-scope behavior still lacks
-  fresh-agent coverage; neither limitation is converted into PASS.
-
-## Future Tune boundary
-
-Patch 2 contains only Design, Implement and Verify. A separate future Tune implementation is
-limited to `skills/asctile-tune-operator/SKILL.md` and
-`skills/asctile-tune-operator/references/strategy.md`; no additional Tune route references
-are introduced here. Its lifecycle is an explicit **`delivered→tuning→delivered`** episode,
-not a stage inserted before ordinary Patch-2 delivery. Verify remains the measurement and
-comparison-verdict authority; Tune supplies hypotheses and never self-measures or promotes
-without Verify. Patch 2 comparison itself is informational and cannot promote a candidate.
+Any future Tune rebase must use a whitelist of source literal locations/constants and whole temp
+challengers with `brief.md + operator.py + test_operator.py`. Values-only literal edits belong to
+Tune; surface/derivation/code changes belong to Implement; semantics, route, constraints, and
+performance-contract changes belong to Design. Verify retains the correctness and comparison
+verdict. No challenger promotion occurs without the applicable fresh independent evidence.

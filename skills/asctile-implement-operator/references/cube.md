@@ -146,22 +146,22 @@ and shrink values when actual consumption requires it.
 
 - The project-convention `double_buffering=(tile_uf,m_uf,n_uf,k_l1_uf,k_l0_uf)`
   tuple is only five values passed to the corresponding `range(...,
-  unroll_factor=...)`; it is not an installed API object and does not itself prove
+  unroll_factor=...)`; the tuple is not an installed API object and does not by itself prove
   double buffering. Installed `unroll_factor` must be an integer at least 1.
   Derive the five values from the selected loop/live-range structure and capacity evidence;
   reduce unrolling under memory pressure rather than copying a frozen tuple. Budget every live
-  tile and report actual values without claiming a universal performance win.
+  tile and encode actual values in `operator.py` without claiming a universal performance win.
 - Preserve outer-K GM→L1 staging followed by inner-K L1→L0 consumption. Use
   `gm_barrier=True` only for a real cross-iteration GM dependency, not as a general
   buffering switch. Read-only A/B and one-owner C tiles do not create such a dependency.
-- For direct-output Cube-only GEMM, no L0C distribution is needed. Select and report the
-  brief-consistent `cv_ratio`; its installed default is not a route-validity requirement.
-  Let `KernelType` be inferred unless the brief requires an explicit value, and report
-  the resulting type plus all actual `CompileOptions`. `matmul_cube_only` is available
-  for explicit Cube-only compilation; do not confuse it with accumulation selection.
+- For direct-output Cube-only GEMM, no L0C distribution is needed. Select and encode the
+  brief-consistent `cv_ratio` in source; the installed default is not a route-validity requirement.
+  Let `KernelType` be inferred unless the brief requires an explicit value, and make
+  the resulting type plus all actual `CompileOptions` explicit in source and the session handoff. `matmul_cube_only` is available
+  for explicit Cube-only compilation; do not confuse explicit compilation with accumulation selection.
   `reuse_alloc` accepts 0/1/2 and may trade performance for lower memory use. Keep
   debug/always-recompile settings out of delivered measurements unless required and
-  fully reported. Record per-tensor `l2_cache` policy as well.
+  fully disclosed in the session handoff. Encode per-tensor `l2_cache` policy in `operator.py` as well.
 
 ## Transpose placement and fusion boundary
 
@@ -210,8 +210,8 @@ single-purpose fusion chain:
 - For Cube-only GEMM, cast the completed fp32 accumulator to the required GM dtype and
   call `copy_out` directly from L0C, as in the skeleton. Do not add an L0C→UB hop,
   `DistribMode`, or `cv_strategy` to this direct path. UB may therefore be unused, but
-  its 253952-byte bank is still included in the compiler memory report.
+  the 253952-byte UB bank is still included in compiler memory diagnostics.
 - Prove both input-read and output-write boundaries in source. Correct values and GM
-  output guards do not by themselves prove safe input reads. Record the actual tail
+  output guards do not by themselves prove safe input reads. Encode the actual tail
   mechanism, padded local shapes, valid store extents, and K-loop trip equations per
-  variant.
+  variant as source constants, literal tables, or runtime derivations in `operator.py`.

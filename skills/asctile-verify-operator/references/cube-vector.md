@@ -33,19 +33,20 @@ installed-legal mechanisms or multi-kernel phase graphs.
       broadcast, initialization, and ownership. A transfer or cast without the specified UB
       computation does not establish that phase; conversely, no particular bias, activation, or
       normalization sequence is required unless the brief declares it.
-- [ ] Cube-only, host-side, or direct-L0C→GM bypass of a brief-mandated Vector phase is
-      **`invalid_submission`** even if values pass. Pure-Vector substitution for a brief-mandated
-      Cube contraction is likewise route substitution. A second kernel is valid when the declared
+- [ ] Cube-only, host-side, or direct-L0C→GM bypass of a brief-mandated Vector phase is a
+      candidate route-substitution failure with `VERIFY_CANDIDATE_FAIL`/exit 1 even if values pass.
+      Pure-Vector substitution for a brief-mandated Cube contraction is likewise route substitution.
+      A second kernel is valid when the declared
       phase graph uses it and the required operations still execute in their mandated pipes.
       Missing required work is not repaired by calling the variant numerically `correct`.
-- [ ] `cv_ratio` is actually 1 or 2 and matches the delivered specialization and report.
-      `cv_ratio=2` is not accepted as proof of Vector work by itself. Conversely, an
-      unsplit `cv_ratio=1` UB epilogue is route-valid when the mandated operations really
-      execute there; two-AIV engagement is not a validity requirement.
-- [ ] `CONFIG.json` and effective run evidence expose the mechanism and Vector path:
-      `cv_ratio`, manual `distrib`/CV strategy/unsplit, `DistribMode` and split axis,
-      sub-block mapping, Vector operand staging and broadcast, operation locations/dtypes, and
-      output-store handling.
+- [ ] `cv_ratio` is actually 1 or 2 and matches the actual compiled specialization and
+      observable test output. `cv_ratio=2` is not accepted as proof of Vector work by itself.
+      Conversely, an unsplit `cv_ratio=1` UB epilogue is route-valid when the mandated operations
+      really execute there; two-AIV engagement is not a validity requirement.
+- [ ] `operator.py` source constants/derivations, the actual compiled specialization, and
+      observable test output expose the mechanism and Vector path: `cv_ratio`, manual
+      `distrib`/CV strategy/unsplit, `DistribMode` and split axis, sub-block mapping, Vector
+      operand staging and broadcast, operation locations/dtypes, and output-store handling.
 
 ## 2. Strategy consistency and legal distribution
 
@@ -78,9 +79,9 @@ Audit the actual source/lowered specialization, not merely option names.
       splitting`. Merely moving the dependent store outside the lexical `with` block is
       not accepted as proof of avoiding propagation. Manual-distribution stores are audited
       separately and are not subject to this CV-only ban.
-- [ ] If no Split/Join is used, the report calls the path unsplit and the source proves
-      ownership/synchronization. `cv_ratio=2` plus an unguarded whole-tile copy is not
-      assumed to give the AIVs disjoint work.
+- [ ] If no Split/Join is used, the route/source audit identifies the path as unsplit and
+      the source proves ownership/synchronization. `cv_ratio=2` plus an unguarded whole-tile
+      copy is not assumed to give the AIVs disjoint work.
 - [ ] Respect Task-1's applied compile-only FixPipe restriction on the recorded installed
       toolchain/profile: plain SplitByM and SplitByN and unsplit ReLU+quantization were compile
       controls, while all six split copies with fused ReLU, quantization, or both were rejected.
@@ -135,7 +136,8 @@ Audit the actual source/lowered specialization, not merely option names.
       full-shape broadcast handling is checked against the strategy's propagation instead.
 - [ ] Every brief-declared Vector operation executes on its declared UB input in the declared
       order, and the final cast/store comes from the required UB result. Any UB→L1 Join used by
-      a later Cube phase preserves the full operand shape/dtype and is included in the report.
+      a later Cube phase preserves the full operand shape/dtype and is included in the
+      route/source audit.
 - [ ] Compiler-reported UB/L1/L0A/L0B/L0C/BT consumption passes the queried capacities for the
       actual active profile using `cube.md`; **UB 253952 bytes** and the other C310 values are
       recorded examples, not universal limits. UB accounting includes accumulator, every Vector
@@ -151,42 +153,45 @@ Audit the actual source/lowered specialization, not merely option names.
       simulator core-count/deadlock claims are not accepted as installed-package facts;
       require valid recorded-environment compile/runtime evidence for the actual launch.
 
-## 5. Evidence reconciliation and defect routing
+## 5. Source, specialization, observation, and defect routing
 
-- [ ] Per variant, reconcile executable source, `launch`, memory metadata, logs,
-      `CONFIG.json`, and effective run evidence for `KernelType`, `cv_ratio`, strategy style,
-      all Split/Join modes, grid/sub-block mapping, Vector operand residency/broadcast,
-      operation order/dtypes, Vector tile shapes, carried state, output extents,
-      `reuse_alloc`/`vf_fusion`, and cache state. The selected backend restores every mutable
-      tensor before warmup and every measured launch outside the interval and checks every
-      output against the single-launch oracle before restoration.
+- [ ] Per variant, reconcile `operator.py` source constants, literal tables, and runtime
+      derivations with the actual compiled specialization, memory metadata, and observable test
+      output for `KernelType`, `cv_ratio`, strategy style, all Split/Join modes,
+      grid/sub-block mapping, Vector operand residency/broadcast, operation order/dtypes,
+      Vector tile shapes, carried state, output extents, `reuse_alloc`/`vf_fusion`, and cache
+      state. The selected backend restores every mutable tensor before warmup and every measured
+      launch outside the interval and checks every output against the single-launch oracle before
+      restoration.
 - [ ] Every brief variant, including primary/tail variants when declared, has independent
       compile/memory, warmup and every measured-output correctness and guard evidence, plus the
       selected backend's raw measurement and task-contract reproducibility evidence only when
       the task requests measurement. Numerical success never erases a route, ownership,
-      out-of-bounds, or stale-configuration defect.
+      out-of-bounds, or stale source/specialization defect.
 
-A candidate source/effective configuration disagreement is a candidate audit finding; missing or
-stale Verify evidence is invalid verification/`verify_retry`, not evidence for an Implement edit.
+A candidate-caused disagreement among source values, actual specialization, and observable
+behavior is `VERIFY_CANDIDATE_FAIL`/exit 1. A tested-source hash mismatch or missing/stale
+Verify evidence is `INVALID_VERIFY`/exit 2, not evidence for an Implement edit.
 
-For a validly observed failure, first apply Verify SKILL.md's cap gate: classify the
-defect, then check `local_strikes`, `structural_reissues`, and `uncertain_reductions`; a
-transition beyond its cap publishes `stopped` instead of an owner handoff. After that,
-preserve the reproducer and route ownership as follows:
+For a validly observed failure, first apply Verify SKILL.md's session-local cap gate in memory:
+classify the defect, then allow at most two failed same-signature local hypotheses, two structural
+reissues, and two uncertain reductions. Exhaustion stops edits and returns the reason plus raw
+output as an ordinary response, without persisted records or user-output changes. Preserve the
+reproducer and route ownership as follows:
 
 - **Local → Implement:** a wrong half origin/extent, Vector operand offset/broadcast, operation
   order, illegal local Split/Join shape, accidental `distrib` inside CV, double CV store offset,
   CV `real_shape` misuse when the brief permits manual distribution, UB overflow, or a
-  source/report mismatch that can be fixed without changing the brief. Return the smallest
-  failing variant, exact command/environment/cache, actual configuration, first
-  error/log, and expected-versus-observed evidence. Verify does not patch the candidate.
+  source/observation mismatch that can be fixed without changing the brief. Return the smallest
+  failing variant, exact command/environment/cache, actual source values and specialization,
+  first error/log, and expected-versus-observed evidence. Verify does not patch the candidate.
 - **Structural → Design:** the brief's fixed route/dataflow/distribution cannot legally
   deliver the Cube tile to the required Vector phase or respect the brief's boundaries. One
   concrete example is a brief that both mandates CV splitting for every variant and forbids
   the manual alternative while requiring clamped split stores. Design reissues the complete
-  brief and re-derives dependent fields; Implement then synchronizes **`operator.py` and
-  `CONFIG.json`** before a fresh Verify run.
+  brief and re-derives dependent fields; Implement then synchronizes **`operator.py`** before a
+  fresh Verify run.
 - **Uncertain → Verify triage:** reduce the case and recheck oracle validity, installed
   package facts, actual specialization, and ownership proof. A single tile overflow, an
   unverified simulator restriction, or one illegal candidate option is not by itself proof
-  that no legal configuration exists.
+  that no legal source derivation exists.

@@ -32,7 +32,8 @@ same installed-legality and independent-evidence audit.
       installed default is not a route-validity gate.
 - [ ] Actual inferred or explicit `KernelType`, `matmul_cube_only`, `cv_ratio`,
       `reuse_alloc`, debug/recompile settings, and all other JIT/call-site options match
-      the delivered specialization, `CONFIG.json`, and effective run evidence.
+      `operator.py` source constants/derivations, the actual compiled specialization, and
+      observable test output.
 
 ## Accumulation and K-loop audit
 
@@ -120,10 +121,11 @@ same installed-legality and independent-evidence audit.
       `copy_in`+transpose note does not broaden the Cube rule. Result shapes and all
       subsequent copy/matmul offsets reflect the permutation.
 
-## Configuration and evidence reconciliation
+## Source, specialization, and observation reconciliation
 
-Reconcile executable source, `launch`, memory metadata, `CONFIG.json`, effective run
-evidence, and logs per variant for all of the following:
+For each variant, reconcile `operator.py` source constants, literal tables, and runtime
+derivations with the actual compiled specialization, memory metadata, and observable test
+output for all of the following:
 
 - [ ] grid/launch bounds, runtime core query, kernel `block_num()`/`block_idx()` use,
       M/N tile ownership, and the actual `m_L1/n_L1/k_L1/base_m/base_n/base_k` values;
@@ -135,26 +137,29 @@ evidence, and logs per variant for all of the following:
 - [ ] complete `ConstExpr` set versus runtime scalars, actual kernel/compile options,
       seed and operand draw order, cache directory and truthful cache-warm state;
 - [ ] identical input tensors, kernel, grid, tile family, and options for warmup correctness and
-      every measured launch. The selected backend driver restores every mutable tensor outside
+      every measured launch. The selected backend test restores every mutable tensor outside
       the measured interval and checks warmup and every measured output against the
-      single-launch oracle before restoration. Report each variant even when two variants
-      legitimately share a compiled specialization.
+      single-launch oracle before restoration. Preserve each variant's observable output even
+      when two variants legitimately share a compiled specialization.
 
-A candidate source/effective configuration disagreement is an `invalid_submission` audit finding;
-missing or stale Verify evidence is instead invalid verification/`verify_retry`. Neither permits
-Verify to repair the candidate. A passing `assert_close` never erases a route, residency,
-out-of-bounds, or configuration violation.
+A candidate-caused disagreement among source values, actual specialization, and observable
+behavior is `VERIFY_CANDIDATE_FAIL`/exit 1. A tested-source hash mismatch or missing/stale
+Verify evidence is `INVALID_VERIFY`/exit 2. Neither permits Verify to repair the candidate.
+A passing `assert_close` never erases a route, residency, out-of-bounds, or source/specialization
+violation.
 
 ## Defect routing
 
-Before routing any defect, apply Verify SKILL.md's cap gate: classify first, then check
-`local_strikes`, `structural_reissues`, and `uncertain_reductions`; a transition beyond
-its cap publishes `stopped` instead of an owner handoff.
+Before routing any defect, apply Verify SKILL.md's session-local cap gate in memory: classify
+first, then allow at most two failed same-signature local hypotheses, two structural reissues,
+and two uncertain reductions. Exhaustion stops edits and returns the reason plus raw output as
+an ordinary response, without persisted records or user-output changes.
 
 - **Local → Implement:** concrete tile/grid/offset/K-bound error, accumulator init/store
-  placement, output clamp, per-bank overflow, option/report mismatch, or a locally
+  placement, output clamp, per-bank overflow, option/observation mismatch, or a locally
   incorrect transpose chain that can be fixed while preserving every structural brief
-  field. Return the smallest failing variant, actual configuration, and evidence.
+  field. Return the smallest failing variant, actual source values and specialization, and
+  observable evidence.
 - **Structural → Design:** the brief itself requires masked L1/L0A/L0B loads, non-fp32
   L0C accumulation, an unsupported Cube data path, a non-2-D or standalone resident-Cube
   transpose, or a fixed dataflow/residency that no legal tiling can satisfy. Return the

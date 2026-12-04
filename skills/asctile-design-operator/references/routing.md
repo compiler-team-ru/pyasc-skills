@@ -1,14 +1,14 @@
-# Design reference: semantics, legal routes, and brief contract
+# Design reference: semantics, legal routes, and human brief
 
 This reference defines the semantic checklist, capability-driven route procedure,
-structural synthesis rules, machine-readable brief, and targeted questions delegated by
+structural synthesis rules, temporary human brief, and targeted questions delegated by
 `SKILL.md`. An operator name, a previous example, or a request to “validate” something
 has no routing power.
 
-For every question, brief handoff, revision, or resume, use the
-[canonical STATE contract](../../asctile-verify-operator/references/state.md). This
-reference defines brief content and Design producer outputs only; it is not another
-lifecycle or report-precedence contract.
+Design consumes the original request and user answers directly. The complete result is
+ordinary Markdown at `<session-temp>/pyasc/<run-id>/brief.md`; a question or infeasible
+response creates no partial brief or default user file. Structural backtracking reissues
+the complete brief in full rather than maintaining auxiliary lifecycle records.
 
 Installed facts mentioned here are provenance from `pyasc-dev`
 `1.1.1.dev20261123081345` and Task-1 applied probes. Re-derive them when the installed
@@ -56,14 +56,14 @@ For each required semantic operation, inspect the installed package rather than 
 - for a mechanism not proved by the installed front-end contract alone, whether the
   selected structure needs an early compile probe.
 
-Record each result as `installed_query`, `applied_compile`, `historical_evidence`, or
-`assumption`. `evidence_basis` is informational: prior evidence can raise or lower
+Label each result `installed_query`, `applied_compile`, `historical_evidence`, or
+`assumption`. Evidence basis is informational: prior evidence can raise or lower
 confidence but cannot grant or deny permission to synthesize a brief. An absent example
 never substitutes for an installed contradiction.
 
 ## 3. Route vocabulary and legal-route enumeration
 
-The brief emits exactly one primary route for the whole operator structure:
+The brief selects exactly one primary route for the whole operator structure:
 
 | Route | Meaning |
 |---|---|
@@ -90,15 +90,16 @@ Apply this procedure:
 3. Combine operation choices into complete phase graphs. Discard only combinations with
    a recorded semantic or installed-contract contradiction. In particular, check every
    residency transition and intermediate, not merely each isolated math op.
-4. Choose a complete legal graph. Use `cube_vector` whenever it uses both pipes, even if
-   the Vector work is not an epilogue or the phases occupy different kernels. Keep a
-   simpler legal Vector-only or Cube-only alternative in `route.alternatives` when it
-   preserves all mandatory semantics.
+4. Choose a complete legal graph. Use `cube_vector` whenever the graph uses both pipes,
+   even if the Vector work is not an epilogue or the phases occupy different kernels.
+   Keep a simpler legal Vector-only or Cube-only alternative under **Alternatives
+   considered** when that alternative preserves all mandatory semantics.
 5. If a candidate graph depends on uncertain lowering, retain that graph with its probe
-   plan. If no candidate graph survives, do not publish `complete` and do not use a probe
-   as a substitute for a graph: ask for any missing semantic fact and continue installed
-   capability/alternative analysis. Report `infeasible` only when the discarded
-   possibilities and mandatory user restrictions establish the installed contradiction.
+   plan. If no candidate graph survives, do not write a complete brief and do not use a
+   probe as a substitute for a graph: ask for any missing semantic fact and continue
+   installed capability/alternative analysis. Give an infeasible response only when the
+   discarded possibilities and mandatory user restrictions establish the installed
+   contradiction.
 
 ### Mechanism vocabulary, not a registry
 
@@ -152,10 +153,10 @@ configuration:
 ### Assumptions and early compile probes
 
 Design does not compile. For each unresolved lowering/fusion/portability assumption,
-add an `assumptions` item containing the fields below. An assumption may refine how an
-installed-exposed mechanism lowers or transfers between profiles; it must never invent
-an API, dtype, result tuple, location, or transfer that is rejected or absent from the
-installed contract.
+add an **Assumptions** item containing the fields below. An assumption may refine how an
+installed-exposed mechanism lowers or transfers between profiles; an assumption must
+never invent an API, dtype, result tuple, location, or transfer that is rejected or
+absent from the installed contract.
 
 - `assumption_id`: stable identifier;
 - `statement` and `why_needed`;
@@ -170,259 +171,209 @@ A probe plan is required guidance for Implement, not a user permission ritual. A
 installed front-end rejection of a mandatory request is already direct infeasibility
 and does not need a probe.
 
-## 5. Brief format and machine-readable `contract`
+## 5. Human Markdown brief
 
-The brief is Markdown with ordinary identity/provenance explanations and exactly one
-JSON object in a fenced `json` block. Its top-level key is `contract`. The JSON object
-is the normative machine-readable source for downstream driver/oracle construction; the
-prose must not contradict it.
+Write `<session-temp>/pyasc/<run-id>/brief.md` with the nine required headings in the
+following order. Use ordinary explanatory prose, bullets and tables; no alternative machine
+serialization is required. Do not contradict one section in another. All structural
+fields are concrete, while only Implement-owned numerical values and probe execution
+remain open.
 
-Required top-level contract fields:
-
-| Field | Required content |
+| Required heading | Required content |
 |---|---|
-| `task_id`, `brief_revision`, `status`, `next_stage` | Design identity and the ordinary Implement handoff. |
-| `semantics` | Exact math, scalar rules, NaN/Inf policy, determinism and zero-extent semantics. |
-| `tensors` | Every scalar/tensor name, role, shape, dtype, layout/broadcast and alias/storage rule. |
-| `mutability` | Read-only/new/in-place/accumulate behavior, initialization, ownership, output mapping and restore rules. Every `new_output` declares `allocation_owner=verify_driver`; the candidate fills and returns that supplied tensor and never allocates a replacement. Existing in-place/accumulated inputs are restored, not replaced. |
-| `variants` | Every named variant and all shape/dtype/scalar/special-case bindings. |
-| `inputs` | Deterministic generator/explicit values, seed, draw order, casts and input domain per variant. |
-| `reference` | Independent oracle math, precision, evaluation order, intermediate and output casts per output. |
-| `tolerances` | Exact/bitwise or approximate comparison per output/variant, including special-value rules. |
-| `boundaries` | Logical extents, no-access rules, padding identities, partial/empty behavior and guards for every mutable output. |
-| `route` | Primary route, decision basis, explicit pipe restrictions and legal alternatives considered. |
-| `phase_graph` | Ordered/dependent phases with mechanisms, residency, launch grouping, inputs and outputs. |
-| `requested_execution` | Separate device profile, compilation architecture, execution backend, host backend, tensor residency, explicitness, fallback rule and validation limitations. |
-| `verification` | Requested `correctness`, `compile_only`, `performance`, or `validation_only` mode, independent oracle, per-variant output and guard checks, mutation/repeat rules. `validation_only` remains limited to the canonical available-but-unvalidated NPU/consent boundary and is never supported PASS. |
-| `measurement` | `not_requested`, `requested`, or `not_applicable` as appropriate; correctness independence, cache/process/repeat and mutable-restore rules. |
-| `tile_family`, `constraints` | Implement-owned parameter names and symbolic rules. Every constraint has a stable unique `constraint_id`, kind, rule and provenance. |
-| `evidence_basis`, `assumptions` | Informational provenance and all uncertainty/early-probe plans. |
-| `performance` | `null` when not requested, otherwise the complete object defined below. |
-| `implement_owned` | Final numerical/configuration choices and probes deferred to Implement, without structural ambiguity. |
+| **Request and clarifications** | Task ID, monotonic brief revision and superseded revision when applicable; original math/request and answers; exact scalar rules, reduction semantics, special-value policy, determinism and zero-extent semantics. |
+| **Acceptance criteria** | Unique `AC-*` criteria linked to semantic outputs, variants and executable cases; requested correctness/compile/performance/validation scope; independent output and guard checks, repeat/mutation rules and measurement status. Validation-only evidence is never a supported PASS. |
+| **Tensors and variants** | Every scalar/tensor name, role, shape, dtype, layout/broadcast and alias/storage rule; every named variant and all shape/dtype/scalar/special-case bindings. |
+| **Input generation** | Deterministic generator or explicit values, seed, draw order, casts and input domain per variant, with provenance. |
+| **Independent reference and comparison** | Independent oracle math, evaluation precision/order, intermediate and output casts per output; exact/bitwise or approximate comparison and tolerances per output/variant, including special-value rules. |
+| **Mutation and boundaries** | Read-only/new/in-place/accumulate behavior, initialization, ownership, output mapping and restore rules; logical extents, no-access rules, padding identities, partial/empty behavior and guards for every mutable output. Verify supplies every new output; the candidate fills and returns the identical supplied tensor and never allocates a replacement. Existing mutable inputs are restored, not replaced. |
+| **Route and phase graph** | Primary route, decision basis, explicit pipe restrictions, legal alternatives considered, ordered/dependent phases, mechanisms, dataflow/residency, parallelism, launch grouping, inputs/outputs and empty branches. |
+| **Tile constraints and assumptions** | Implement-owned parameter names and symbolic rules; stable unique `constraint_id` values with kind/rule/provenance; evidence basis, assumptions and early probes; Implement-owned numerical/configuration choices without structural ambiguity. |
+| **Requested execution and scope** | Separate device profile, compilation architecture, execution backend, host backend, tensor residency, explicitness, fallback rule and validation limitations; performance objective or **Performance: not requested**, plus measurement and comparability rules. |
 
-The contract does not contain a candidate artifact filename, kernel entry-point symbol,
-operator recipe name, or protocol identity. Stable `constraint_id` values survive
-revisions while their meaning stays constant; changed meaning requires a new ID and a
-record of the superseded one. Constraint expressions are symbolic and must not smuggle
-in final tile/grid choices.
+Stable constraint IDs survive revisions while their meaning stays constant; changed
+meaning requires a new ID and a record of the superseded one. Constraint expressions are
+symbolic and must not smuggle in final tile/grid choices. The brief does not prescribe a
+kernel entry-point symbol, operator recipe name, or candidate protocol identity.
 
-### Complete example (illustrative task, not a reusable recipe)
+### Compact illustrative brief with acceptance traceability
 
 This example demonstrates a zero-extent branch, exact fp32 comparison, separate
-execution fields, and informational installed evidence. Its values belong only to this
-hypothetical request.
+execution choices, and informational installed evidence. Reuse the headings and `AC-*`
+traceability pattern, not the task-specific values.
 
-```json
-{
-  "contract": {
-    "task_id": "example-exact-add",
-    "brief_revision": 1,
-    "status": "complete",
-    "next_stage": "implement",
-    "semantics": {
-      "math": "out[i] = a[i] + b[i] for 0 <= i < N",
-      "scalar_rules": {},
-      "nan_inf": {
-        "input_domain": "finite fp32 values only",
-        "generation_policy": "excluded by the input contract",
-        "comparison_policy": "not_applicable"
-      },
-      "determinism": {
-        "input_generation": "deterministic seed and draw order",
-        "execution": "identical inputs and configuration require bitwise-identical fp32 outputs",
-        "reordering": "not relevant to independent elementwise addition"
-      },
-      "zero_extents": {
-        "condition": "N == 0",
-        "result": "return the empty semantic output out",
-        "launch": "zero-launch no-op",
-        "memory_access": "none",
-        "reference": "empty fp32 output",
-        "measurement": "not_applicable"
-      }
-    },
-    "tensors": [
-      {"name": "a", "role": "input", "shape": ["N"], "dtype": "float32", "layout": "contiguous_1d", "broadcast": "none", "alias": "must_not_alias_b_or_out"},
-      {"name": "b", "role": "input", "shape": ["N"], "dtype": "float32", "layout": "contiguous_1d", "broadcast": "none", "alias": "must_not_alias_a_or_out"},
-      {"name": "out", "role": "output", "shape": ["N"], "dtype": "float32", "layout": "contiguous_1d", "broadcast": "none", "alias": "new_storage"}
-    ],
-    "mutability": {
-      "a": {"mode": "read_only", "initial_values": "generated input", "returned": false},
-      "b": {"mode": "read_only", "initial_values": "generated input", "returned": false},
-      "out": {"mode": "new_output", "allocation_owner": "verify_driver", "initialization": "every element written once for N > 0 in the driver-supplied payload", "returned_as": "out", "candidate_replacement_allocation": "contract_defect", "restore_between_launches": "restore the same driver-supplied storage outside any measured interval"}
-    },
-    "variants": [
-      {"variant_id": "empty", "shape_bindings": {"N": 0}, "dtype_bindings": {"a": "float32", "b": "float32", "out": "float32"}, "expected_branch": "zero_launch_noop", "measurement": "not_applicable"},
-      {"variant_id": "tail", "shape_bindings": {"N": 7}, "dtype_bindings": {"a": "float32", "b": "float32", "out": "float32"}, "expected_branch": "vector_add", "measurement": "not_requested"}
-    ],
-    "inputs": {
-      "empty": {"a": {"kind": "explicit_empty", "dtype": "float32"}, "b": {"kind": "explicit_empty", "dtype": "float32"}},
-      "tail": {"generator": "standard_normal", "seed": 41, "draw_order": ["a", "b"], "storage_dtype": "float32", "cast_rule": "cast each drawn value before the operation", "special_values": "finite only"}
-    },
-    "reference": {
-      "independence": "derived from the semantic formula, not from candidate intermediate values",
-      "outputs": [
-        {"name": "out", "expression": "fp32(a[i]) + fp32(b[i])", "evaluation_dtype": "float32", "evaluation_order": "one fp32 addition per element", "intermediate_casts": "none", "output_cast": "none"}
-      ]
-    },
-    "tolerances": [
-      {"variants": ["empty", "tail"], "output": "out", "comparison": "exact_bitwise", "atol": 0, "rtol": 0, "nan_equal": "not_applicable", "infinity_policy": "not_applicable", "signed_zero": "bit_pattern_preserved"}
-    ],
-    "boundaries": {
-      "logical_extents": "each tensor has exactly N elements",
-      "out_of_bounds": "no read or write outside [0,N), including padded tiles",
-      "padding": "physical padding, if any, never contributes to a semantic output",
-      "partial_tiles": "clamp every load and store to the remaining logical extent",
-      "empty": "no tensor access when N == 0",
-      "guards": {"owner": "verify_driver", "bytes_per_mutable_output_per_side": 64, "bytes_per_side": 64, "element_count_per_side": "ceil(64 / sizeof(variant output dtype))", "outputs": ["out"], "candidate_config_allowed": false, "empty_rule": "driver supplies exact empty storage; verify no access without fabricating a nonempty comparison"}
-    },
-    "route": {
-      "name": "vector",
-      "basis": "the only device operation is UB-resident fp32 elementwise addition; the empty branch has no device phase",
-      "forbidden_pipes": [],
-      "alternatives": []
-    },
-    "phase_graph": [
-      {"phase_id": "empty_branch", "depends_on": [], "condition": "N == 0", "pipe": "none", "mechanism": "host_selected_zero_launch_noop", "inputs": ["a", "b"], "outputs": ["out"], "residency": "no_tensor_access", "launch_group": "none"},
-      {"phase_id": "load", "depends_on": [], "condition": "N > 0", "pipe": "vector", "mechanism": "extent_clamped_GM_to_UB_copy", "inputs": ["a", "b"], "outputs": ["a_tile", "b_tile"], "residency": {"a": "GM_to_UB", "b": "GM_to_UB"}, "launch_group": "main"},
-      {"phase_id": "add", "depends_on": ["load"], "condition": "N > 0", "pipe": "vector", "mechanism": "installed_fp32_add", "inputs": ["a_tile", "b_tile"], "outputs": ["out_tile"], "residency": {"out_tile": "UB"}, "launch_group": "main"},
-      {"phase_id": "store", "depends_on": ["add"], "condition": "N > 0", "pipe": "vector", "mechanism": "extent_clamped_UB_to_GM_copy", "inputs": ["out_tile"], "outputs": ["out"], "residency": {"out": "UB_to_GM"}, "launch_group": "main"}
-    ],
-    "requested_execution": {
-      "device_profile": "Ascend950PR_9599",
-      "compilation_arch": "c310",
-      "execution_backend": "simulator",
-      "host_backend": "torch",
-      "tensor_residency": "cpu",
-      "device_id": null,
-      "selection": "currently validated simulator default because the user did not choose an execution environment",
-      "explicit_user_choice": false,
-      "fallback_allowed": false,
-      "validation_limitation": "simulator correctness only; no NPU or hardware-performance claim"
-    },
-    "verification": {
-      "mode": "correctness",
-      "independent_oracle": true,
-      "per_variant": ["empty", "tail"],
-      "semantic_output_mapping": ["out"],
-      "driver_supplied_new_output_targets_in_inputs": ["out"],
-      "candidate_replacement_output_allocation": "reject_as_contract_defect",
-      "check_every_mutable_output_guard": true,
-      "zero_launch_assertion": "empty variant performs no JIT launch and no tensor access",
-      "repeat_output_policy": "each launch starts from the variant's declared initial tensors"
-    },
-    "measurement": {
-      "status": "not_requested",
-      "status_by_variant": {"empty": "not_applicable", "tail": "not_requested"},
-      "correctness_dependency": "none",
-      "rules": [],
-      "mutable_snapshot_restore": "outside any measured interval if measurement is later requested"
-    },
-    "tile_family": [
-      {"name": "tile", "binding": "ConstExpr", "meaning": "one-dimensional UB working extent"},
-      {"name": "live_tiles", "binding": "structural", "meaning": "a_tile, b_tile and out_tile coexistence"},
-      {"name": "grid", "binding": "launch_time", "meaning": "derived from nonempty logical extent and selected tile; absent on the empty branch"}
-    ],
-    "constraints": [
-      {"constraint_id": "extent.logical", "kind": "boundary", "rule": "0 <= accessed_index < N for every tensor access", "provenance": "user"},
-      {"constraint_id": "tile.vector.capacity", "kind": "tile", "rule": "sum(sizeof_live_UB_tiles(tile)) <= queried_active_profile_UB_capacity", "provenance": "installed_query"},
-      {"constraint_id": "branch.zero_launch", "kind": "mechanism", "rule": "N == 0 selects the no-launch branch before any positive launch bound is derived", "provenance": "user"}
-    ],
-    "evidence_basis": [
-      {"basis_id": "installed-add-fp32", "kind": "installed_query", "statement": "the installed binary arithmetic contract includes fp32 and UB residency", "source": "installed binary_ops.py common_support_dtypes and op implementation", "informational": true}
-    ],
-    "assumptions": [],
-    "performance": null,
-    "implement_owned": {
-      "numeric_values": ["tile", "nonempty grid", "unroll and legal launch options"],
-      "probe_execution": [],
-      "rule": "derive values within constraints without changing semantics, route, phase graph, or zero-launch behavior"
-    }
-  }
-}
+```markdown
+# Design brief — example-exact-add
+
+## Request and clarifications
+- Task: `example-exact-add`; brief revision: 1; supersedes: none.
+- Math: `out[i] = fp32(a[i]) + fp32(b[i])` for `0 <= i < N`; no scalar parameters.
+- Inputs are finite fp32. NaN/Inf generation and comparison are not applicable.
+- Identical inputs and implementation choices require bitwise-identical fp32 outputs;
+  reordering is irrelevant to independent elementwise addition.
+- `N == 0` returns empty `out` through a host-selected zero-launch no-op with no tensor
+  access and measurement `not_applicable`; `N > 0` performs addition.
+- Performance: not requested.
+
+## Acceptance criteria
+- **AC-EMPTY** → variant `empty`, output `out`: for `N=0`, return exact empty fp32
+  storage, perform no JIT launch or tensor access, and use an empty independent oracle.
+- **AC-TAIL** → variant `tail`, output `out`: for `N=7`, every element matches the
+  independent fp32 reference bitwise, including signed zero; all output guards remain
+  intact and no access occurs outside `[0,N)`.
+- Verification scope: correctness. Each launch starts from the declared initial tensors.
+
+## Tensors and variants
+- `a`, `b`: read-only rank-1 fp32 inputs, logical shape `[N]`, contiguous 1-D, no
+  broadcasting; `a` and `b` must not alias each other or `out`.
+- `out`: new rank-1 fp32 output, logical shape `[N]`, contiguous 1-D, independent storage.
+- Variant `empty`: `N=0`, all dtypes fp32, zero-launch branch, measurement
+  `not_applicable`. Variant `tail`: `N=7`, all dtypes fp32, vector-add branch,
+  measurement `not_requested`.
+
+## Input generation
+- `empty` (user semantics): explicit empty fp32 `a` and `b`.
+- `tail` (`agent_decision`): `standard_normal`, seed 41, draw order `a` then `b`, cast
+  each drawn value to fp32 before addition, finite values only.
+
+## Independent reference and comparison
+- Independent oracle for `out`: one fp32 addition per element from the semantic formula,
+  never from candidate intermediates; no intermediate or output cast.
+- AC-EMPTY and AC-TAIL use exact bitwise comparison with `atol=0`, `rtol=0`; NaN/Inf are
+  not applicable and the signed-zero bit pattern is preserved.
+
+## Mutation and boundaries
+- `a` and `b` are read-only. Verify supplies `out`; the candidate writes every element
+  exactly once for `N>0` and returns the identical supplied tensor as `out`. Replacement
+  allocation is a contract defect.
+- Restore the same supplied storage outside any measured interval if measurement is
+  later requested. Each tensor has exactly `N` logical elements; padding never
+  contributes to an output, and every partial-tile load/store clamps to `[0,N)`.
+- Verify owns 64-byte guards on each side of `out`, with guard element count derived
+  from the variant dtype. Empty storage remains exact and no access is fabricated.
+
+## Route and phase graph
+- Primary route: `vector` (`installed_query`); no Cube phase and no simpler legal
+  alternative is needed for this elementwise operation.
+- `empty_branch` (AC-EMPTY), dependencies: none, condition `N==0`, pipe: none,
+  host-selected zero-launch no-op, inputs `a,b`, output `out`, no tensor residency or
+  launch group.
+- `load` (AC-TAIL), dependencies: none, condition `N>0`, Vector,
+  extent-clamped GM→UB copy, inputs `a,b`, outputs `a_tile,b_tile`, launch group `main`.
+- `add` (AC-TAIL), dependencies: `load`, Vector installed fp32 add, inputs
+  `a_tile,b_tile`, output UB-resident `out_tile`, launch group `main`.
+- `store` (AC-TAIL), dependencies: `add`, extent-clamped UB→GM copy, input `out_tile`,
+  output `out`, launch group `main`.
+- Nonempty blocks own disjoint output ranges; the launch-time grid derives from logical
+  extent and the Implement-selected tile. The empty branch has no grid.
+
+## Tile constraints and assumptions
+- Tile family: ConstExpr `tile` is the 1-D UB working extent; live buffers are
+  `a_tile`, `b_tile`, and `out_tile`; nonempty `grid` is launch-time derived.
+- `extent.logical` (boundary; user): every access satisfies `0 <= index < N` (AC-TAIL).
+- `tile.vector.capacity` (tile; installed_query):
+  `sum(sizeof_live_UB_tiles(tile)) <= queried_active_profile_UB_capacity` (AC-TAIL).
+- `branch.zero_launch` (mechanism; user): select AC-EMPTY before deriving any positive
+  launch bound.
+- Evidence: installed `binary_ops.py` exposes fp32 UB binary addition. Assumptions and
+  early probes: none. Implement owns final tile, nonempty grid, unroll and legal launch
+  choices within these constraints.
+
+## Requested execution and scope
+- Device profile: `Ascend950PR_9599`; compilation architecture: `c310`; execution
+  backend: `simulator`; host backend: `torch`; tensor residency: `cpu`; device ID: none.
+- Selection is an agent default because this hypothetical user made no explicit
+  execution choice; backend fallback is not permitted.
+- Scope is requested simulator correctness only, with no conclusion about another
+  execution environment or performance. Measurement is `not_requested` for AC-TAIL and
+  `not_applicable` for AC-EMPTY.
 ```
 
-## 6. Optional full performance contract
+## 6. Optional full performance section
 
-Set `performance: null` when no performance objective is requested; correctness never
-depends on ticks or profiler results. When performance is requested, the object must be
-complete before performance delivery. It contains:
+Place optional performance decisions in `brief.md` under the exact required heading
+`## Requested execution and scope`, in a nested `### Performance contract` subsection. This
+reference's `## 6. Optional full performance section` heading is instructional and is not an extra
+brief heading.
 
-- `metric`: name, unit, and explicit `scope` (`whole_launch` or a named task set), task
+State **Performance: not requested** when no performance objective is requested;
+correctness never depends on ticks or profiler results. When performance is requested,
+the brief must contain the following task-specific decisions before performance
+delivery:
+
+- **Metric:** name, unit, and explicit scope (`whole_launch` or a named task set), task
   selection and aggregation. Multi-kernel scope must never silently become the first
   kernel. Simulator and NPU metrics are never mixed or converted.
-- `variants`: one objective per variant, including direction, baseline/target meaning,
-  applicability and provenance. Do not aggregate away a per-variant regression unless
-  the user supplied that aggregation rule.
-- `promotion`: comparison and acceptance rule, threshold if any, eligible baseline,
+- **Variant objectives:** one objective per variant, including direction, baseline/target
+  meaning, applicability and provenance. Do not aggregate away a per-variant regression
+  unless the user supplied that aggregation rule.
+- **Promotion:** comparison and acceptance rule, threshold if any, eligible baseline,
   required evidence and provenance.
-- `noise`: dispersion estimator/rule, repeat or retry policy, inconclusive handling and
+- **Noise:** dispersion estimator/rule, repeat or retry policy, inconclusive handling and
   provenance. Correctness results remain valid during measurement retries.
-- `tie`: tie band/rule and action, with provenance.
-- `measurement`: warmups, samples/repeats, cache/process model, synchronization,
+- **Tie:** tie band/rule and action, with provenance.
+- **Measurement:** warmups, samples/repeats, cache/process model, synchronization,
   snapshot/restore outside the measured interval and raw-evidence requirements.
-- `budget`: trial/time/other task-specific limits and provenance.
-- `no_progress`: precise stopping rule and action, with provenance.
-- `comparability`: same backend, device/execution context and verification contract;
+- **Budget:** trial/time/other task-specific limits and provenance.
+- **No progress:** precise stopping rule and action, with provenance.
+- **Comparability:** same backend, device/execution context and verification contract;
   cross-backend comparison prohibition and required common re-baseline when the
   correctness or metric contract changes.
-- `provenance`: origin/rationale for the block as a whole. Every numeric rule also has
-  local provenance (`user`, `default`, or `agent_decision` plus rationale).
+- **Provenance:** origin/rationale for the performance section as a whole. Every numeric
+  rule also has local provenance (`user`, `default`, or `agent_decision` plus rationale).
 
 There are **no universal thresholds or sample counts**. Design may derive task-specific
 defaults from the requested metric, expected run-to-run variability, baseline quality,
 per-variant goals and budget, but must label each as `default` or `agent_decision` and
-record why it fits this task. If the user has not made the objective clear enough to
-choose a metric or target, ask a plain-language question instead of inventing one.
+record why the value fits this task. If the user has not made the objective clear enough
+to choose a metric or target, ask a plain-language question instead of inventing one.
 
-### Full illustrative performance object
+### Illustrative performance addition
 
 For this hypothetical example only, assume the user supplied the 5% promotion objective
 and 1% tie band, and Design derived the other numeric rules for this task. These are not
-defaults for any other operator.
+defaults for any other operator. Add an `AC-PERF-TAIL` criterion that traces the
+following decisions to the `tail` variant and its executable measurement case:
 
-```json
-{
-  "performance": {
-    "metric": {
-      "name": "device_task_time",
-      "unit": "microseconds",
-      "scope": {"kind": "whole_launch", "task_selection": "all device tasks belonging to the launch", "aggregation": "sum over all selected tasks, then median across samples"},
-      "provenance": "user requested whole-operator device time"
-    },
-    "variants": [
-      {"variant_id": "tail", "objective": {"direction": "minimize", "target": "median whole-launch time no greater than 0.95 times the eligible baseline", "baseline": "the separately verified task baseline on the same execution context", "provenance": "user"}}
-    ],
-    "promotion": {"rule": "promote only when every requested variant meets its objective and correctness remains pass", "minimum_relative_improvement": 0.05, "inconclusive_action": "do_not_promote", "provenance": "user"},
-    "noise": {"rule": "repeat when the relative median absolute deviation exceeds 0.03", "dispersion_threshold": 0.03, "max_measurement_retries": 2, "after_retries": "measurement_inconclusive_without_changing_correctness", "provenance": "agent_decision: short task with observed run-to-run variability; local to this example"},
-    "tie": {"rule": "relative metric differences no greater than 0.01 are ties and do not promote", "relative_band": 0.01, "provenance": "user"},
-    "measurement": {"warmups": 2, "samples": 7, "repeats": 3, "statistic": "median", "process_model": "fresh process per repeat", "cache_policy": "compile once, warm cache before measured repeats", "synchronization": "synchronize before output capture and interval completion", "mutable_snapshot_restore": "before every launch and outside the measured interval", "raw_evidence": "retain every task record and effective environment", "provenance": "agent_decision: balances repeat cost and this task's measurement noise; not a universal default"},
-    "budget": {"max_trials": 6, "max_wall_clock_minutes": 20, "provenance": "agent_decision: user requested a short bounded optimization attempt"},
-    "no_progress": {"rule": "stop after 2 consecutive complete trials with no promotable improvement", "max_consecutive_trials": 2, "action": "retain the last correct incumbent and report the trials", "provenance": "agent_decision: local budget allocation for this example"},
-    "comparability": {"same_execution_backend": true, "same_device_profile_and_arch": true, "same_host_backend_and_residency": true, "same_verification_contract": true, "cross_backend": "forbidden", "contract_change": "common_rebaseline_or_no_comparison"},
-    "provenance": {"source": "mixed_user_and_agent_decision", "rationale": "illustrates a complete task-specific performance contract; copying its numbers to another task is forbidden"}
-  }
-}
-```
+- **Metric (user):** `device_task_time` in microseconds, scoped to all device tasks in
+  the whole launch; sum selected tasks within each sample, then take the median across
+  samples.
+- **Tail objective (user):** minimize median whole-launch time to no more than 0.95 times
+  the separately verified eligible baseline in the same execution context.
+- **Promotion (user):** promote only when every requested variant meets its objective
+  and correctness remains PASS; otherwise do not promote.
+- **Noise (`agent_decision`, local to this example):** relative median absolute deviation
+  threshold 0.03, at most two measurement retries, then measurement inconclusive without
+  changing correctness.
+- **Tie (user):** relative differences no greater than 0.01 are ties and do not promote.
+- **Measurement (`agent_decision`):** 2 warmups, 7 samples, 3 fresh-process repeats;
+  compile once and warm cache before measured repeats; synchronize before output capture
+  and interval completion; restore mutable inputs before every launch and outside the
+  measured interval; retain every task record and effective environment.
+- **Budget (`agent_decision`):** at most 6 trials and 20 wall-clock minutes for this
+  short bounded optimization attempt.
+- **No progress (`agent_decision`):** stop after 2 consecutive complete trials with no
+  promotable improvement, retain the last correct incumbent, and describe the trials.
+- **Comparability (user):** require the same execution backend, device profile and
+  architecture, host backend and residency, and verification contract. Cross-backend
+  comparison is forbidden; a contract change requires a common re-baseline or no
+  comparison.
+- **Section provenance:** mixed user and agent decisions; copying these numbers to
+  another task is forbidden.
 
-Adding or changing this block requires a new brief revision. When semantics, structure,
-code and configuration are unchanged, it is a non-structural revision: no structural
-counter increment or Implement synchronization is implied, but Verify must establish an
-eligible baseline and fresh comparable evidence.
+Adding or changing performance decisions requires a complete brief reissue and a new
+brief revision. Any byte change invalidates the later test's `BRIEF_SHA256`. When
+semantics and structure are unchanged, the performance addition alone is not a
+structural backtrack, but Verify must establish an eligible baseline and fresh
+comparable evidence.
 
 ## 7. Targeted questions
 
 Questions concern only user semantics or goals. Ask one fact per question, batch only
 independent facts, quote an ambiguous sentence where useful, and emit no partial brief
-while a question is open.
-
-Publish each question as immutable `runs/reports/<report_id>/report.json` with `id`,
-`kind=question`, `next_owner=design`, `answered=false`, the current brief hash when one
-exists, and the plain-language `question`. Attach it to STATE and produce
-`needs_user_input/null` through the canonical contract. Record the user's answer in
-`request.md`; the subsequent STATE overlay uses `answered=true,next_stage=design` while
-the report bytes remain unchanged. Counters and report routing metadata are not brief
-contract fields.
+while a question is open. A targeted question is an ordinary response: create no default
+file, candidate, or test. After the user answers, continue from the original request plus
+all answers and re-run any affected capability and route analysis.
 
 | Missing / ambiguous fact | Plain-language question pattern |
 |---|---|
@@ -446,5 +397,7 @@ Never ask about Cube versus Vector, residency, tile sizes, `cv_ratio`, `DistribM
 A structural defect can invalidate the route, transfer, output mapping, mutation model,
 or empty-branch behavior. Re-run semantic extraction only for clarified facts, then
 repeat capability query and legal-route enumeration against the original request plus
-the defect evidence. Reissue the complete JSON contract and dependent prose. Preserve
-constraint IDs whose meanings did not change and identify any replaced IDs explicitly.
+the defect evidence. Reissue the complete human brief in full, including every dependent
+section and acceptance link. Preserve constraint IDs whose meanings did not change and
+identify any replaced IDs explicitly. Increment the brief revision and require the later
+test to refresh `BRIEF_SHA256` against the reissued bytes.
