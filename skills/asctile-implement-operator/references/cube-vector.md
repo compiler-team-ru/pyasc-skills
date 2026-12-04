@@ -1,12 +1,12 @@
 # Implement reference: Cube+Vector mix route
 
-Use this file **together with** `cube.md`: that reference still owns the GM→L1→L0A/L0B
+Use `cube-vector.md` **together with** `cube.md`: `cube.md` still owns the GM→L1→L0A/L0B
 operand path, fp32 L0C accumulation, K-loop, grid, memory checks, and Cube tail rules.
-This file owns composition before, between, and after Cube phases. For `cube_vector`, load
+`cube-vector.md` owns composition before, between, and after Cube phases. For `cube_vector`, load
 `cube.md + cube-vector.md` first. Load `vector.md` **only when** a selected Vector phase uses a
-mechanism whose contract is **not covered** by this file—for example multi-output normalization,
+mechanism whose contract is **not covered** by `cube-vector.md`—for example multi-output normalization,
 axis/scalar reduction details, gather/scatter/reindex, atomics, or standalone transpose. Record
-the uncovered mechanism and reason, then apply only the relevant Vector sections together with
+the uncovered mechanism and reason in the session handoff, then apply only the relevant Vector sections together with
 both mixed-route references; do not suppress facts needed for correctness.
 
 Facts carry provenance from the validated installed package (`pyasc-dev
@@ -225,8 +225,8 @@ do not silently drop its output clamp to make CV strategy accepted.
   offset and broadcast to `[base_m,half_n]`. Do not broadcast a full result tile and then
   assume manual Split magically slices that separate operand.
 - For **CV strategy**, the corresponding broadcast input instead has the full logical
-  result shape, because the compiler slices dependent operands. Keep this distinction
-  visible in source review and `CONFIG`.
+  result shape, because the compiler slices dependent operands. Keep the manual-versus-CV
+  broadcast distinction visible in source review and the `operator.py` literals/derivations.
 - Rank-2+ UB GM loads/stores require the last local dimension aligned to **32 bytes**
   (16 fp16 or 8 fp32 elements); this is distinct from SplitByN's 32-element constraint.
   `real_shape` rank must equal the local rank and no extent may exceed the local shape.
@@ -261,10 +261,11 @@ does need it:
 These are composition rules only; they do not change `cube.md`'s fp32 L0C
 `matmul`/`matmul_acc` accumulation selection or K-loop lifetime rules.
 
-## Configuration report and handoff
+## Source values and session handoff
 
-For each variant, add these fields to `CONFIG.json` when they are Implement-owned values,
-and preserve the complete effective mechanism description in smoke/handoff evidence:
+For each variant, encode Implement-owned values as `operator.py` source constants, literal
+tables, or runtime derivations, and summarize the complete effective mechanism in the ordinary
+session handoff:
 
 - actual `cv_ratio`, inferred/explicit `KernelType`, and the mechanism used:
   `manual_distrib`, `cv_strategy`, or `unsplit`;
@@ -281,10 +282,11 @@ and preserve the complete effective mechanism description in smoke/handoff evide
   compile options including `reuse_alloc`/`vf_fusion` without promising a performance win.
 
 A wrong offset, broadcast, dtype order, illegal local strategy combination, or tail extent
-is a local defect: preserve the smallest failing variant, exact command/cache/config, and
-log for Implement. Evidence that the brief's fixed distribution/dataflow cannot express a
-legal epilogue is structural: Design reissues the complete brief and Implement synchronizes
-`operator.py` and `CONFIG.json` before fresh Verify. A brief that mandates CV strategy
-for every variant **and** forbids the manual alternative while requiring clamped split
-stores is structurally contradictory; a candidate merely using CV `real_shape` when the
-brief permits manual distribution is a local implementation error.
+is a local defect: preserve the smallest failing variant, exact command/cache/source values,
+and raw diagnostic log in the disposable sibling-temp location and session handoff. Evidence
+that the brief's fixed distribution/dataflow cannot express a legal epilogue is structural:
+Design reissues the complete brief and Implement synchronizes only temp `operator.py` before
+fresh Verify. A brief that mandates CV strategy for every variant **and** forbids the manual
+alternative while requiring clamped split stores is structurally contradictory; a candidate
+merely using CV `real_shape` when the brief permits manual distribution is a local
+implementation error.

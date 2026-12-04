@@ -92,9 +92,10 @@ to a previously demonstrated operator. Revalidate uncovered dtype/shape/profile 
       intervals and checks each result against the original-state single-launch oracle before
       the next restore. Determinism is checked per declared variant, never inferred from one run.
 
-## Configuration audit
+## Source, specialization, and observation audit
 
-Reconcile source, `launch`, `CONFIG.json`, effective run evidence, and logs per variant for:
+For each variant, reconcile `operator.py` source constants, literal tables, and runtime
+derivations with the actual compiled specialization and observable test output for:
 
 - grid/launch bounds and kernel use of `asctile.block_num()`/`block_idx()`;
 - actual tile family/shapes, loop nesting/order, `unroll_factor`, `gm_barrier` where
@@ -103,31 +104,33 @@ Reconcile source, `launch`, `CONFIG.json`, effective run evidence, and logs per 
 - complete `ConstExpr` set vs runtime scalars, dtype/internal accumulation, seed and draw
   order, cache directory and truthful cache-warm state;
 - identical declared initial tensors, kernel, grid, tile and options for warmup correctness
-  and every brief-declared measured launch. The selected backend driver restores all mutable
+  and every brief-declared measured launch. The selected backend test restores all mutable
   values outside the measured interval and checks warmup and every measured output against
-  the single-launch oracle before restoration. Raw measurement follows the task-contract,
+  the single-launch oracle before restoration. Raw measurement follows the task contract,
   never a route-fixed count or threshold.
 
-A candidate source/effective configuration disagreement is an `invalid_submission` audit finding;
-missing or stale Verify evidence is instead invalid verification/`verify_retry`. Neither permits
-Verify to repair the candidate. Report per variant even when variants legitimately share one
-compiled specialization.
+A candidate-caused disagreement among source values, actual specialization, and observable
+behavior is `VERIFY_CANDIDATE_FAIL`/exit 1. A tested-source hash mismatch or missing/stale
+Verify evidence is `INVALID_VERIFY`/exit 2. Neither permits Verify to repair the candidate.
+Preserve observable per-variant output even when variants legitimately share one compiled
+specialization.
 
 ## Defect routing
 
-Before routing any defect, apply Verify SKILL.md's cap gate: classify first, then check
-`local_strikes`, `structural_reissues`, and `uncertain_reductions`; a transition beyond
-its cap publishes `stopped` instead of an owner handoff.
+Before routing any defect, apply Verify SKILL.md's session-local cap gate in memory: classify
+first, then allow at most two failed same-signature local hypotheses, two structural reissues,
+and two uncertain reductions. Exhaustion stops edits and returns the reason plus raw output as
+an ordinary response, without persisted records or user-output changes.
 
 - **Local:** incorrect offset/grid/tile/unroll/option, missing valid extent or identity
   pad, UB overflow, rank/broadcast mistake, candidate input/output/mutation/guard handling
-  or configuration mismatch, or other error fixable while preserving every structural brief
-  field. Return the smallest failing variant and evidence to Implement.
+  or source/specialization mismatch, or other error fixable while preserving every structural
+  brief field. Return the smallest failing variant and evidence to Implement.
 - **Structural:** the brief requires a non-UB Vector computation, an unsupported GM↔UB
   path, impossible fixed-extent alignment/tiling, or another dataflow/residency choice
-  that no legal local configuration can satisfy. Return installed-package evidence to
-  Design for a complete brief reissue; Implement must then synchronize `operator.py` and
-  `CONFIG.json` before re-verification.
+  that no legal local source derivation can satisfy. Return installed-package evidence to
+  Design for a complete brief reissue; Implement must then synchronize `operator.py` before
+  re-verification.
 - **Not a defect yet:** an invalid Verify oracle, wrong environment/command, incomplete
-  log, or non-reproduced observation. Correct or repeat only the verification; do not
-  alter or request alteration of implementation on that evidence.
+  observable output, or non-reproduced observation. Correct or repeat only the verification;
+  do not alter or request alteration of implementation on that evidence.

@@ -24,7 +24,7 @@ example is not infeasibility and does not prevent a complete brief.
 
 ## 1. Execution context is not Design scope
 
-Keep these fields independent in `requested_execution`:
+Keep these choices independent in **Requested execution and scope**:
 
 - `device_profile` and its validation status;
 - `compilation_arch` derived through the installed profile mapping;
@@ -297,12 +297,12 @@ unavailable, an uncertain compiler lowering, a first tile overflowing, or perfor
 being unknown. Use a question, a legal alternative, an assumption/probe, or a later
 environment limitation as appropriate.
 
-## 7. Infeasibility report
+## 7. Infeasibility response
 
-Emit this report instead of a brief only after the proof standard is met:
+Give this ordinary Markdown response instead of a brief only after the proof standard is met:
 
 ```markdown
-# Infeasibility report — <task id>
+# Infeasibility response — <task id>
 
 - mandatory clause: <exact request clause that cannot be relaxed silently>
 - blocking constraint: <installed API/platform rule and relevant dtype/location/profile>
@@ -312,12 +312,20 @@ Emit this report instead of a brief only after the proof standard is met:
 - limitations: <facts not established; do not convert this into a hardware-wide claim>
 ```
 
-No route, tile family, or partial brief accompanies the report. If the user relaxes the
-mandatory clause, restart semantic extraction and legal-route enumeration.
+No route, tile family, or partial brief accompanies the response. By default the response
+is not persisted and creates no user file. If the user relaxes the mandatory clause, restart
+semantic extraction and legal-route enumeration.
+
+### Explicit extension: infeasibility audit copy
+
+Only a separately requested audit extension, activated by an explicit user choice of `audit`, with
+an explicitly selected audit destination, may save a copy of the infeasibility response as the human
+`RESULT.md` allowed by [profiles.md](../../asctile-verify-operator/references/profiles.md); this
+creates no schema or routing authority.
 
 ## 8. Feasibility checklist for a complete brief
 
-Before publishing `complete`, verify:
+Before writing a complete brief, verify:
 
 - [ ] Every required operation, output and dtype has an installed-exposed legal
       mechanism. Only its unresolved lowering/fusion/portability may remain a labelled

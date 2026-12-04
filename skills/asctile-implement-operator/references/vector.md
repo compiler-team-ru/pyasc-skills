@@ -16,7 +16,7 @@ any dtype/shape/profile combination that the applied evidence does not cover.
   `matmul`/`matmul_acc`, L0A/L0B/L0C residency, `DistribMode`, or `cv_strategy`.
 - `global_tensor(ptr, shape, l2_cache=True)` accepts runtime GM extents. Its declared
   shape must be the **true logical extent**, not a padded allocation. `l2_cache` is a
-  per-tensor bool; choose and report it rather than assuming one policy fits all data.
+  per-tensor bool; choose and encode the policy in `operator.py` rather than assuming one policy fits all data.
 - `copy_in` local `shape` is compile-time (`int`/`ConstExpr`); GM shapes and offsets may
   be runtime. Omitting local `shape` loads a scalar. One-dimensional copies have no
   alignment restriction; 2-D+ UB copies require the local last dimension to be a
@@ -54,8 +54,8 @@ def elementwise(a_ptr: asctile.GlobalAddress, b_ptr: asctile.GlobalAddress,
 ```
 
 Inside `launch`, choose `block_num = min(Launcher.get_core_num(), ceildiv(n, tile))` (or a
-smaller positive, reported choice) and launch `elementwise[block_num](...)`. The kernel
-must use the launched `asctile.block_num()`, not that host value as a baked constant.
+smaller positive, source-derived choice) and launch `elementwise[block_num](...)`. The kernel
+must use the launched `asctile.block_num()`, not the host value as a baked constant.
 For `out = a + b`, zero padding is neutral and only valid lanes are stored. A contiguous
 slab or per-core-row mapping is also valid only when its per-block iteration bounds and
 `real_shape` exclude every empty/out-of-extent access; derive slab length from the exact
@@ -77,22 +77,23 @@ same loop count.
   static shapes.
 - `asctile.range(..., unroll_factor=uf)` requires integer `uf >= 1` (installed default 1).
   Start with the brief's loop structure, budget higher unrolling against all live tiles,
-  and report the actual value. Use `gm_barrier=True` when iterations depend on prior GM
-  writes; it prevents cross-iteration load/store reordering and is not a general tuning
+  and encode the final value in `operator.py`. Use `gm_barrier=True` when iterations depend on prior GM
+  writes; the barrier prevents cross-iteration load/store reordering and is not a general tuning
   switch.
 - `vf_fusion` accepts 0/1/2, has installed default 0, and is C310-only when nonzero. Query the
-  selected compilation architecture and enable it only when the brief and actual compile/runtime
-  evidence justify that choice. Report the effective value; do not impose an enabled default or
+  selected compilation architecture and enable nonzero fusion only when the brief and actual compile/runtime
+  evidence justify the choice. Encode the effective value in source; do not impose an enabled default or
   claim a universal performance win.
 - `reuse_alloc` accepts 0/1/2 (default 0) and may reduce memory at a performance cost.
-  Prefer shrinking tile/unroll first; if reuse is needed, pass the chosen option at that
-  shape's call site and report it. JIT options may be supplied at the decorator or call
+  Prefer shrinking tile/unroll first; if reuse is needed, pass the chosen option at the selected
+  shape's call site and encode the final value in `operator.py`. JIT options may be supplied at the decorator or call
   site and are part of the compiled specialization.
-- Select and report `cv_ratio` from the complete brief and evidence. The installed default is 1
+- Select `cv_ratio` from the complete brief and evidence and encode the final value in source. The installed default is 1
   and the compiler accepts 1 or 2; neither value is a route-validity test. There is no L0C
   transfer for `DistribMode`/`cv_strategy` to split on a pure-Vector route.
-- Record actual grid, tile shapes, loop order, `uf`, `vf_fusion`, `reuse_alloc`, L2 flags,
-  `cv_ratio`, tail mechanism, and the complete `ConstExpr` set per variant. Runtime scalar
+- Encode actual grid, tile shapes, loop order, `uf`, `vf_fusion`, `reuse_alloc`, L2 flags,
+  `cv_ratio`, tail mechanism, and the complete `ConstExpr` set per variant as source constants,
+  literal tables, or runtime derivations in `operator.py`. Runtime scalar
   values do not by themselves create distinct JIT specializations; do not build smoke or
   Verify validity around a guessed cache-entry count.
 
@@ -115,8 +116,8 @@ dtype/shape/architecture combination.
   arithmetic, choose a value that keeps that arithmetic defined and prevents padded NaN/Inf
   from reaching a valid output; never rely on an omitted pad becoming zero.
 - `keep_dims=True` retains each reduced axis as size 1; false squeezes it. A no-axis
-  reduction returns a scalar where that operation exposes a scalar path. Record output rank,
-  store shape, broadcast axes, and the different axis/scalar API behavior explicitly.
+  reduction returns a scalar where that operation exposes a scalar path. Make output rank,
+  store shape, broadcast axes, and the different axis/scalar API behavior explicit in source and the session handoff.
 - `asctile.softmax` supports fp16/fp32, 1-D or 2-D, reducing the whole 1-D tile or each
   2-D row; use it only when those installed shape/dtype semantics match the brief.
 - When a logical reduction exceeds one legal UB tile, implement partial tiles and an explicit
@@ -182,7 +183,7 @@ all outputs, and architecture-specific semantics.
   the brief's empty/domain semantics permit it. Snapshot and restore every mutable tensor before
   repeated correctness/measurement launches, outside measured intervals, and compare each launch
   with the original-state single-launch oracle.
-- Record whether repeated launches and multi-tile/atomic/reduction execution require bitwise
+- Make explicit in source and the session handoff whether repeated launches and multi-tile/atomic/reduction execution require bitwise
   determinism or only task-approved comparison. Do not infer deterministic scheduling from a
   sequential interpreter, a correct sample, or an installed API signature.
 
