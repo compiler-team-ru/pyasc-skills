@@ -600,6 +600,7 @@ def copy_in(source, offsets, shape, real_shape=None, pad_value=None, location="A
 
 def copy_out(source, destination, offsets, real_shape=None):
     count = len(source.values) if real_shape is None else real_shape[0]
+    count = min(count, max(0, destination.shape[0] - offsets[0]))
     for index in range(count):
         destination.base[offsets[0] + index] = source.values[index]
 
@@ -657,8 +658,12 @@ def make_operator_mutant(good_source, destination, kind):
     launch_call = "    _add[block_num](a, b, out, n, tile)\n"
     replacements = {
         "wrong_output": [("asctile.copy_out(a + b, out_gm", "asctile.copy_out(a + b + 1.0, out_gm")],
-        "guard_overwrite": [("asctile.copy_out(a + b, out_gm, [offset], real_shape=[valid])",
-                             "asctile.copy_out(a + b, out_gm, [offset], real_shape=[tile])")],
+        "guard_overwrite": [
+            ("    out_gm = asctile.global_tensor(out_ptr, [n])\n",
+             "    out_gm = asctile.global_tensor(out_ptr, [n + 1])\n"),
+            ("asctile.copy_out(a + b, out_gm, [offset], real_shape=[valid])",
+             "asctile.copy_out(a + b, out_gm, [offset], real_shape=[tile])"),
+        ],
         "unknown_missing": [("        raise ValueError(f\"unknown variant: {variant}\")",
                              "        return {\"out\": inputs[\"out\"]}")],
         "unknown_late": [("        raise ValueError(f\"unknown variant: {variant}\")",

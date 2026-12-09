@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Mapping
+import ctypes
 import hashlib
 import importlib
 import importlib.util
@@ -258,6 +259,50 @@ def runtime_content_digest(modules):
     return digest.hexdigest()
 
 
+def make_guarded_output_handle_class(base_class, rt):
+    """Build a simulator handle whose device allocation includes the host guards."""
+    class GuardedOutputHandle(base_class):
+        def __init__(self, array, storage):
+            super().__init__(array)
+            self.storage = storage
+            self.flat_storage = None
+
+        def copy_to_device(self):
+            self.flat_storage = self.storage.ravel(order="C")
+            self.handle = rt.copy_data_to_device(
+                self.flat_storage.ctypes.data_as(ctypes.c_void_p), self.flat_storage.nbytes
+            )
+            return int(self.handle.value) + GUARD_ELEMENTS * self.array.itemsize
+
+        def copy_from_device(self):
+            rt.copy_data_from_device(
+                self.flat_storage.ctypes.data_as(ctypes.c_void_p),
+                self.handle,
+                self.flat_storage.nbytes,
+            )
+
+    return GuardedOutputHandle
+
+
+def install_guarded_output_adapter(runtime):
+    """Make host-side guard bytes runtime-visible without changing the candidate boundary."""
+    if runtime["unit"]:
+        return
+    from asc.runtime import memory_handle
+
+    runtime["modules"].append(memory_handle)
+    handle_type = make_guarded_output_handle_class(memory_handle.NumpyArrayHandle, runtime["rt"])
+    original_resolve = runtime["launcher"].resolve_memory_handle
+
+    def resolve(argument):
+        storage = getattr(argument, "_fixture_guard_storage", None)
+        if storage is None:
+            return original_resolve(argument)
+        return handle_type(argument, storage)
+
+    runtime["launcher"].resolve_memory_handle = resolve
+
+
 def load_runtime(backend):
     if backend == "npu":
         raise ExternalNotRun("requested NPU backend is unavailable in this controlled fixture")
@@ -280,7 +325,7 @@ def load_runtime(backend):
           f"resolved={shutil.which(os.environ.get('PYASC_COMPILER', 'bisheng'))}", flush=True)
     print(f"LINKER_SELECTION raw={os.environ.get('PYASC_LINKER')} "
           f"resolved={shutil.which(os.environ.get('PYASC_LINKER', 'ld.lld'))}", flush=True)
-    return {
+    runtime = {
         "unit": bool(_FIXTURE_RUNTIME),
         "asc": asc,
         "asctile": asctile,
@@ -289,6 +334,8 @@ def load_runtime(backend):
         "launcher": launcher,
         "modules": [asc, asctile, rt, config, launcher],
     }
+    install_guarded_output_adapter(runtime)
+    return runtime
 
 
 class LaunchGuard:
@@ -375,6 +422,7 @@ def allocate_case(runtime, variant):
                       [RIGHT_GUARD] * GUARD_ELEMENTS)
     storage = make_array(storage_values, recorder, runtime["unit"])
     out = array_slice(storage, GUARD_ELEMENTS, n)
+    out._fixture_guard_storage = storage
     case = {
         "inputs": {"a": a, "b": b, "out": out},
         "a": a,

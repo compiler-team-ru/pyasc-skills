@@ -680,6 +680,57 @@ class PublicationTests(unittest.TestCase):
         )
 
 
+class GuardedOutputHandleTests(unittest.TestCase):
+    def test_guarded_output_copies_full_storage_and_offsets_the_device_pointer(self):
+        from acceptance.vector_add import test_operator
+
+        class Pointer:
+            value = 4096
+
+        class Runtime:
+            def __init__(self):
+                self.copies = []
+
+            def copy_data_to_device(self, pointer, nbytes):
+                self.copies.append(("to", pointer, nbytes))
+                return Pointer()
+
+            def copy_data_from_device(self, pointer, handle, nbytes):
+                self.copies.append(("from", pointer, handle, nbytes))
+
+        class CTypes:
+            def data_as(self, pointer_type):
+                return ("storage-pointer", pointer_type)
+
+        class Storage:
+            nbytes = 156
+            ctypes = CTypes()
+
+            def ravel(self, order):
+                if order != "C":
+                    raise AssertionError("guard storage must remain C-contiguous")
+                return self
+
+        class BaseHandle:
+            def __init__(self, array):
+                self.array = array
+
+        class Output:
+            itemsize = 4
+
+        runtime = Runtime()
+        handle_type = test_operator.make_guarded_output_handle_class(BaseHandle, runtime)
+        handle = handle_type(Output(), Storage())
+
+        self.assertEqual(handle.copy_to_device(), 4096 + 16 * 4)
+        handle.copy_from_device()
+        self.assertEqual(
+            [(entry[0], entry[-1]) for entry in runtime.copies],
+            [("to", 156), ("from", 156)],
+        )
+        self.assertIs(runtime.copies[1][2].__class__, Pointer)
+
+
 class OperatorFixtureTests(unittest.TestCase):
     fixture_dir = Path(__file__).resolve().parent
     expected_tail = [1.5, 3.0, -2.0, -0.75, 10.25, 0.0, 0.0]
@@ -810,6 +861,23 @@ class OperatorFixtureTests(unittest.TestCase):
             [(ac["id"], ac["variant"], ac["state"]) for ac in record["ac_records"]],
             [("AC-EMPTY", "empty", "passed")],
         )
+
+    def test_unit_store_adapter_clips_to_the_declared_global_extent(self):
+        script = f"""
+import sys
+sys.path.insert(0, {str(self.runtime)!r})
+import asctile
+storage = [-1.0] * 39
+destination = asctile.GlobalTensor(storage, [7])
+source = asctile.LocalTensor([1, 2, 3, 4, 5, 6, 7, 999])
+asctile.copy_out(source, destination, [0], real_shape=[8])
+assert storage[:7] == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+assert storage[7] == -1.0
+"""
+        record = controls.run_process(
+            [sys.executable, "-I", "-B", "-c", script], timeout_seconds=2
+        )
+        self.assertEqual(record["exit"], 0, record["stdout"] + record["stderr"])
 
     def test_wrong_output_missing_write_guard_and_host_only_are_candidate_failures(self):
         for mutant in ("wrong_output", "missing_second_write", "guard_overwrite", "host_only"):
