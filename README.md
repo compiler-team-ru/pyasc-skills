@@ -71,8 +71,11 @@ Only the parent adds `operator.py` to `<user-output>` after a supported full-sui
 coverage, and passing tool audits. Candidate failure,
 a targeted question, `INVALID_VERIFY`, `NOT_RUN`, `VALIDATION_ONLY`, mandatory
 `MEASUREMENT_UNSATISFIED`, missing overwrite permission, and every unsupported scope leave existing
-user files unchanged. Unrelated user files are never removed or modified. No default auxiliary
-output, persistent counter, handoff record, or recovery protocol is created.
+user files unchanged. `VALIDATION_ONLY` in that list is a validation-only variant or suite outcome.
+The satisfied named `--launch-dependence-control` diagnostic is different: its marker is
+non-authoritative, is not a variant outcome, and does not change the variant outcome. Unrelated
+user files are never removed or modified. No default auxiliary output, persistent counter, handoff
+record, or recovery protocol is created.
 
 The three workspace files are session-scoped. Temp cleanup may delete `brief.md`, `operator.py`, and
 `test_operator.py`; none of these workspace copies is durable evidence. Saving either `brief.md` or
@@ -226,8 +229,10 @@ env \
 ```
 
 All of `--operator`, `--brief`, `--backend`, and `--variant` are required. The backend must match
-`REQUESTED_BACKEND`. Explicit `--compile-only` is the only intentional dry-run mode, uses
-`PYASC_DRY_RUN=1`, and is incompatible with `--measure`. `--measure` requires a complete explicit
+`REQUESTED_BACKEND`. Intentional `PYASC_DRY_RUN=1` is permitted for exactly two invocations:
+explicit `--compile-only`, which is incompatible with `--measure`, and the named
+`--launch-dependence-control`, a separate diagnostic run after the correctness suite that is
+mutually exclusive with `--measure` and `--compile-only`. `--measure` requires a complete explicit
 performance contract in the brief. Targeted diagnostics never substitute for all required variants
 and the route/source audit.
 
@@ -240,7 +245,7 @@ and the route/source audit.
 | 2 | `INVALID_VERIFY` | Invalid test/oracle/command/stale brief/procedure; no candidate backtrack or publication |
 | 3 | `NOT_RUN` | `authoritative execution did not complete`: required backend/environment was unavailable or bounded triage established an external crash/signal/timeout/backend limitation; no fallback, automatic candidate repair, or publication |
 | 4 | `MEASUREMENT_UNSATISFIED` | Requested measurement is unavailable, failed, or inconclusive; exit 4 never publishes |
-| 5 | `VALIDATION_ONLY` | Explicit limited evidence only; never supported PASS or ordinary publication |
+| 5 | `VALIDATION_ONLY` | Explicit limited evidence only; never supported PASS. As a variant result it never publishes; the satisfied named `--launch-dependence-control` is instead a non-authoritative diagnostic that does not change the variant outcome |
 
 Every terminal marker carries variant, backend,
 `scope=correctness|compile_only|performance|validation_only`, brief hash, operator hash, and

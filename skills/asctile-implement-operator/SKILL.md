@@ -104,7 +104,8 @@ def launch(
   in-place outputs.
 - `launch` fills and returns the identical supplied `new_output` tensor under the same name and
   never allocates a replacement. Verify supplies each target poison-filled, so every required
-  element must be written on every launch; an element left unwritten is candidate failure.
+  element must be written by every launch that runs its kernels; an element left unwritten after
+  such a launch is candidate failure.
   Mutated, accumulated, and in-place tensors are the existing supplied tensors, restored by
   Verify to their declared initial state before every launch; returning only a new tensor while
   hiding a mutation is invalid.

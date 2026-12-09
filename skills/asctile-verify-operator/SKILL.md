@@ -202,7 +202,9 @@ Follow [references/harness.md](references/harness.md) and only the selected back
    permitted.
 3. Generate independent input/reference data, allocate every declared `new_output` with
    64-byte-per-side dtype-derived guards, snapshot mutable storage, and restore every mutable tensor
-   before every launch outside any measured interval.
+   before every launch outside any measured interval. The harness owns the controls applied here:
+   per-launch `new_output` poison, storage-grouped restore, the launch guard and recording adapter,
+   the unknown-variant control, and the named `--launch-dependence-control` diagnostic.
 4. Invoke only `launch(inputs=inputs, variant=variant)`, synchronize with the selected backend,
    capture every output and guard, and run complete checks before restoration. Candidate output and
    candidate-reported metrics never supply a verdict.
@@ -333,7 +335,10 @@ specified in [profiles.md](references/profiles.md); this is not a new receipt.
 
 Candidate failure, targeted question, `INVALID_VERIFY`, `NOT_RUN`, `VALIDATION_ONLY`, mandatory
 `MEASUREMENT_UNSATISFIED`, missing overwrite permission, changed destination, detected child write,
-and every unsupported scope never publish. The ordinary parent response states the scoped outcome,
+and every unsupported scope never publish. `VALIDATION_ONLY` in that list is a validation-only
+variant or suite outcome. The satisfied `--launch-dependence-control` diagnostic is different: its
+marker is non-authoritative, is not a variant outcome, and does not change the variant outcome.
+The ordinary parent response states the scoped outcome,
 exact commands, raw process results, tested hash, backend/validation limitations, and any
 publication error, including actual post-replace destination hash when applicable. No additional
 user file is created by default.

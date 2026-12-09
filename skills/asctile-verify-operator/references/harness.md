@@ -226,10 +226,13 @@ the ordinary `launch(inputs=inputs, variant=variant)` call. Classify in this ord
   `INVALID_VERIFY`/exit 2.
 
 A satisfied control ends with the existing `VALIDATION_ONLY`/exit 5 marker and
-`scope=validation_only`. It is a diagnostic result, not a variant result: it prints no
-`AC_RESULT` line and no `VERIFY_VARIANT_PASS` marker, establishes no correctness, compile-only
-delivery, or performance result, and leaves the suite outcome unchanged. Candidate-printed
-statements about the control remain prefixed diagnostics and never make it an authoritative PASS.
+`scope=validation_only`. It is a non-authoritative diagnostic result, not a variant result: it
+prints no `AC_RESULT` line and no `VERIFY_VARIANT_PASS` marker, establishes no correctness,
+compile-only delivery, or performance result, and does not change the variant outcome. The
+controlling Verify-child identifies it only by the `--launch-dependence-control` invocation it
+ran; a `VALIDATION_ONLY` marker from any other invocation is a variant result and never
+publishes. Candidate-printed statements about the control remain prefixed diagnostics and
+never make it an authoritative PASS.
 
 ## 6. Independent input, reference, and complete output contract
 
@@ -298,8 +301,13 @@ brief. Never consume candidate-generated inputs or references as authority.
     place of that element's expected value, under the exact or tolerance rule and the NaN,
     infinity, and signed-zero policy. Prove that rejection with the negative comparator controls
     established before the first candidate import; a poison the comparator could accept is a
-    broken control and invalid verification. An element that still holds poison after a launch is
-    an unwritten output and a candidate failure. In-place/accumulated inputs are never poisoned:
+    broken control and invalid verification. An element that still holds poison after a launch
+    that is expected to write is an unwritten output and a candidate failure. Every warmup,
+    correctness, and measured launch of a variant that is declared to launch is expected to
+    write. Intentional compile-only and the launch-dependence control are dry runs in which the
+    device launch is skipped. In both, unchanged poison in every payload element is the required
+    result (section 5 and section 7, step 3), never a candidate failure. In-place/accumulated
+    inputs are never poisoned:
     they keep their declared initial state. A declared zero-launch variant's outputs likewise keep
     their declared empty or identity content, because the candidate must not write them.
 11. **Unknown variant:** every correctness or performance variant process runs one
@@ -425,7 +433,13 @@ completed candidate exception remains exit 1 and a test-owned exception remains 
 | 2 | `INVALID_VERIFY` | Invalid verifier/oracle/command/stale brief/procedure; no candidate backtrack or publication |
 | 3 | `NOT_RUN` | `authoritative execution did not complete`: required backend/environment was unavailable or bounded triage established an external crash/signal/timeout/backend limitation; no fallback, candidate repair, or publication |
 | 4 | `MEASUREMENT_UNSATISFIED` | Correctness established but requested measurement unavailable, failed, or inconclusive; exit 4 never publishes |
-| 5 | `VALIDATION_ONLY` | Explicit limited evidence; never supported PASS or publication |
+| 5 | `VALIDATION_ONLY` | Explicit limited evidence; never supported PASS (invocation rule below) |
+
+`VALIDATION_ONLY` is classified by the invocation that produced it. From any variant invocation
+it is a variant result: explicit limited evidence that never supports PASS and never publishes.
+Only the satisfied named `--launch-dependence-control` invocation makes it a non-authoritative
+diagnostic result instead: that result is not a variant result and does not change the variant
+outcome (section 5).
 
 Every terminal marker is the last **test-owned Python stdout line** and includes variant, backend,
 `scope=correctness|compile_only|performance|validation_only`, brief hash, operator hash, and test
@@ -482,8 +496,9 @@ requires `tested_operator_sha256` and `tested_test_sha256`. Publication uses onl
 tested-hash sibling-temp protocol in the Verify SKILL; Verify-child never publishes. Any non-PASS
 variant result, unsupported marker, missing raw process result, AC/audit failure, source mismatch,
 test mismatch, destination change, or detected child user-output write blocks publication. A
-satisfied launch-dependence control's `VALIDATION_ONLY` marker is the diagnostic result defined in
-section 5, not a variant result, and does not block publication by itself.
+satisfied launch-dependence control's `VALIDATION_ONLY` marker is the non-authoritative diagnostic
+result defined in section 5, not a variant result: it does not change the variant outcome and
+does not block publication by itself.
 
 Invalid verification changes no candidate or brief bytes and requires a new suite rather than
 correcting and resuming the old suite. Valid candidate failure can return through the parent to a
