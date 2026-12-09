@@ -61,10 +61,9 @@ a targeted question, `INVALID_VERIFY`, `NOT_RUN`, `VALIDATION_ONLY`, mandatory
 user files unchanged. Unrelated user files are never removed or modified. No default auxiliary
 output, persistent counter, handoff record, or recovery protocol is created.
 
-`brief.md`, `test_operator.py`, and the executable check are session-scoped. Temp cleanup may delete
-`brief.md`, `test_operator.py`, and the workspace containing the executable check; none of these is
-durable evidence. Saving either `brief.md` or `test_operator.py` requires a separate explicit
-request and an explicit destination.
+The three workspace files are session-scoped. Temp cleanup may delete `brief.md`, `operator.py`, and
+`test_operator.py`; none of these workspace copies is durable evidence. Saving either `brief.md` or
+`test_operator.py` requires a separate explicit request and an explicit destination.
 
 Session-local backtracking uses ordinary stage calls. Limits are at most two failed same-signature
 local hypotheses, two structural reissues, and two uncertain reductions. Exhaustion stops edits and
@@ -74,14 +73,22 @@ returns the reason plus raw output as an ordinary response.
 
 1. Use a supported Linux AArch64 or x86_64 target from the selected wheel compatibility list and
    a matching CPython/glibc environment. A dedicated venv is recommended, not required.
-2. Install the package without co-installing `pyasc` and `pyasc-dev`:
+2. Install exactly one of the `pyasc` and `pyasc-dev` distributions; never install both into the
+   same environment:
 
    ```bash
    python -m pip install --pre pyasc-dev
    ```
 
    Package dependencies are `pybind11==2.10.3`, `numpy<2`, and `typing_extensions`. Kernel
-   execution also needs a C++17 compiler and matching Python development headers.
+   execution also needs a C++17 compiler and matching Python development headers. A host backend
+   such as Torch is not a universal dependency: install it only when the operator brief selects that
+   host backend, and install `torch_npu` only when the selected NPU integration requires it.
+
+   Install into the interpreter's own environment, not only into the per-user site-packages
+   directory. Every pipeline process that imports the candidate runs with `python -I -B`, which
+   ignores the per-user site, so a user-site-only installation is invisible to Implement's probes
+   and to Verify.
 3. For the currently validated simulator profile, configure CANN and the simulator library:
 
    ```bash
@@ -120,8 +127,9 @@ def launch(
 `variant` is required even for one variant. An unknown variant raises `ValueError` before JIT
 launch and tensor access. All final tiles, unroll choices, JIT options, launch values, and
 per-variant values live only in `operator.py` as source constants, literal tables, or runtime
-derivations. The candidate never reads external values, external files, the brief, the test, or
-environment variables.
+derivations. The candidate never reads external configuration, external files, the brief, the test,
+or environment variables. Brief-named runtime tensors and scalars reach the candidate only through
+the `inputs` mapping described next and the required `variant` argument.
 
 `inputs` contains brief-named runtime tensors/scalars plus Verify-supplied output targets under
 every declared `new_output` name. The test allocates each mutable output with **64 bytes per side**
@@ -137,9 +145,11 @@ the same boundary.
 The candidate has no protocol-facing entrypoint, candidate CLI, input generator, oracle,
 measurement loop, backend/profile selection, environment mutation, or bookkeeping. Candidate
 self-PASS, ticks, profiler output, and timing labels are never authoritative. A module or `launch`
-docstring states purpose, accepted variant names, input/output names, a minimal call example, and
-the supplied-output expectation, so the public call needs no temp brief or test. The minimal call
-example uses `importlib` under a non-shadowing module name and never relies on `import operator`.
+docstring states purpose, accepted variant names, input/output names with shapes and dtypes, the
+aliasing and mutation rules for inputs and outputs, a minimal call example, the supplied-output
+expectation, and known limitations such as unsupported dtypes, shapes, layouts, or special-value
+behavior, so the public call needs no temp brief or test. The minimal call example uses `importlib`
+under a non-shadowing module name and never relies on `import operator`.
 
 When the default `<user-output>` is the current user-session CWD, the delivered filename can shadow
 Python's standard-library `operator` module. Unrelated scripts from that directory must use
@@ -256,9 +266,12 @@ validation are distinct.
   samples, scopes, and statistics are never mixed, converted, aggregated, or compared.
 - Multi-kernel measurement never silently selects the first kernel. Explicit source-derived task
   selectors and the brief's exact metric scope are required for any named task set.
-- On the current evaluation host, NPU acceptance remains `not_run`, never PASS. Simulator evidence
-  cannot establish an NPU kernel result, numerical correctness, profiler result, or hardware
-  performance.
+- NPU acceptance is version- and evidence-scoped: it holds only for an installed package version and
+  device profile with recorded accepted NPU evidence. No such evidence is recorded for the installed
+  package version the skill references carry provenance from, so NPU acceptance is `not_run` for
+  that version on every device profile, never PASS, and any other version or host starts at
+  `not_run` again until an actual NPU run supplies accepted evidence. Simulator evidence cannot
+  establish an NPU kernel result, numerical correctness, profiler result, or hardware performance.
 
 ## Explicit extensions
 

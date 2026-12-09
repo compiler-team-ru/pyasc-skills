@@ -1,10 +1,13 @@
 # Verify reference: provisional NPU execution and profiling
 
 **Provisional:** this is the NPU procedure to validate against an actual installed device, not a
-claim that NPU support has already been accepted. On the current evaluation host, NPU acceptance
-is `not_run` and **never PASS**; no device, kernel execution, numerical correctness, profiler, or
-hardware-performance result is inferred from this document. Re-probe every fact on the execution
-host.
+claim that NPU support has already been accepted. NPU acceptance is version- and evidence-scoped: it
+holds only for an installed package version and device profile with recorded accepted NPU evidence.
+No such evidence is recorded for the installed package version the skill references carry
+provenance from, so NPU acceptance is `not_run` for that version on every device profile and is
+**never PASS**; no device, kernel execution, numerical correctness, profiler, or hardware-performance
+result is inferred from this document or from simulator evidence. Any other version or host starts
+at `not_run` again: re-probe every fact on the execution host.
 
 NPU mechanics are subordinate to the [independent test recipe](harness.md) and Verify's
 backend/outcome matrices. The recipe owns the candidate boundary, process protocol, oracle, and
@@ -192,6 +195,8 @@ sample-count, or promotion number is supplied by NPU mechanics.
 Until the NPU procedure has accepted evidence on the selected profile, all actual NPU runs are
 validation-only with `VALIDATION_ONLY`/exit 5. Even a numerically correct validation run is not a
 supported backend PASS and cannot be relabelled authoritative NPU performance without protocol
-acceptance or the separate limited validation-only consent described above. On the current
-evaluation host the NPU run remains `not_run`; no PASS, measurement, publication, or supported
-delivery may be fabricated from simulator evidence.
+acceptance or the separate limited validation-only consent described above. No accepted NPU
+evidence is recorded for the installed package version the skill references carry provenance from,
+so the NPU run for that version is `not_run`. This limitation is scoped to that version and evidence
+rather than to one machine: any other version or host must establish its own accepted evidence. No
+PASS, measurement, publication, or supported delivery may be fabricated from simulator evidence.

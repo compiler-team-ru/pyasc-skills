@@ -82,9 +82,12 @@ accepted evidence for the requested kind of result; availability alone is not va
 
 Print requested/effective backend, profile/architecture, host backend, tensor residency, device ID,
 availability, validation status, and limitations to stdout. Simulator and NPU evidence and metrics
-are never mixed, converted, aggregated, or compared. NPU `not_run` is never PASS. On the current
-evaluation host, NPU acceptance remains `not_run`; controlled Python models are not simulator/NPU
-acceptance.
+are never mixed, converted, aggregated, or compared. NPU `not_run` is never PASS. NPU acceptance is
+version- and evidence-scoped: it holds only for an installed package version and device profile with
+recorded accepted NPU evidence. No such evidence is recorded for the installed package version the
+skill references carry provenance from, so NPU acceptance is `not_run` for that version on every
+device profile and starts at `not_run` again on any other version or host until an actual NPU run
+supplies accepted evidence. Controlled Python models are not simulator/NPU acceptance.
 
 ## Procedure
 

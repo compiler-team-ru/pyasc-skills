@@ -332,16 +332,31 @@ to choose a metric or target, ask a plain-language question instead of inventing
 
 For this hypothetical example only, assume the user supplied the 5% promotion objective
 and 1% tie band, and Design derived the other numeric rules for this task. These are not
-defaults for any other operator. Add an `AC-PERF-TAIL` criterion that traces the
-following decisions to the `tail` variant and its executable measurement case:
+defaults for any other operator.
 
-- **Metric (user):** `device_task_time` in microseconds, scoped to all device tasks in
-  the whole launch; sum selected tasks within each sample, then take the median across
-  samples.
-- **Tail objective (user):** minimize median whole-launch time to no more than 0.95 times
-  the separately verified eligible baseline in the same execution context.
-- **Promotion (user):** promote only when every requested variant meets its objective
-  and correctness remains PASS; otherwise do not promote.
+The addition changes the example's requested status; it is not measurement added to a
+brief that still says performance is not requested. Design reissues the complete brief as
+revision 2 superseding revision 1. In the reissued brief, `Performance: not requested` is
+replaced by the performance objective and this `### Performance contract`; the
+verification scope changes from correctness to performance, which still requires the
+correctness PASS; measurement is requested for AC-TAIL and stays `not_applicable` for
+AC-EMPTY; and the scope sentence claims only simulator correctness and
+simulator-relative performance. The execution backend stays `simulator`, so the metric is
+simulator ticks and every performance conclusion carries an explicit simulator-relative
+limitation. Add an `AC-PERF-TAIL` criterion that traces the following decisions to the
+`tail` variant and its executable measurement case:
+
+- **Metric (user):** simulator ticks scoped to the whole launch (`whole_launch`). For each
+  sample, the Verify-owned test reads `rt.current_tick()` before and after the complete
+  synchronized `launch` and records `delta = end - start`; take the median across samples.
+  Simulator ticks are simulator-relative: they are never hardware latency, are never
+  converted to a time unit, and are never compared with NPU task time.
+- **Tail objective (user):** minimize median whole-launch simulator ticks to no more than
+  0.95 times the separately verified eligible baseline's median whole-launch simulator
+  ticks in the same simulator execution context. Meeting it is a simulator-relative result,
+  not a hardware-latency result.
+- **Promotion (user):** promote only when every variant with a requested measurement meets
+  its objective and correctness remains PASS; otherwise do not promote.
 - **Noise (`agent_decision`, local to this example):** relative median absolute deviation
   threshold 0.03, at most two measurement retries, then measurement inconclusive without
   changing correctness.
@@ -349,7 +364,8 @@ following decisions to the `tail` variant and its executable measurement case:
 - **Measurement (`agent_decision`):** 2 warmups, 7 samples, 3 fresh-process repeats;
   compile once and warm cache before measured repeats; synchronize before output capture
   and interval completion; restore mutable inputs before every launch and outside the
-  measured interval; retain every task record and effective environment.
+  measured interval; retain every raw `start`/`end`/`delta` tick record and the effective
+  environment.
 - **Budget (`agent_decision`):** at most 6 trials and 20 wall-clock minutes for this
   short bounded optimization attempt.
 - **No progress (`agent_decision`):** stop after 2 consecutive complete trials with no

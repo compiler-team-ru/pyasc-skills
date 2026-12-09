@@ -62,6 +62,11 @@ same installed-legality and independent-evidence audit.
 
 ## Independent memory-capacity checklist
 
+`MEMORY_CHECK` is the per-variant memory evidence this checklist refers to: the compiled
+specialization's compiler-reported `memory_consumed` values for the six banks UB, L1, L0A, L0B,
+L0C and BT, together with the `Launcher.check_memory_overflow` result for those values against the
+queried active-profile capacities. Either part alone is not `MEMORY_CHECK`.
+
 - [ ] The specialization used for each variant passes `Launcher.check_memory_overflow`
       and reports all six actual compiler-consumption values. Source sizing arithmetic
       is supporting evidence, never a replacement for the compiled specialization's

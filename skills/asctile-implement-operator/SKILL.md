@@ -116,11 +116,14 @@ external files, `brief.md`, `test_operator.py`, or environment variables. No ext
 mandatory container name exists. Implementation-value changes are source changes to `operator.py`.
 
 Add a concise module or launch docstring with the candidate purpose, accepted variant names,
-input/output names, a minimal call example, and the supplied-output expectation, so the public
-call needs no temp brief or test. The example uses the exact two-argument call and shows that the
-caller supplies each `new_output`. The minimal call example must not rely on `import operator`;
-use `importlib` to load the delivered file under a non-shadowing module name, then make the exact
-two-argument call through that module. Do not create a separate usage document.
+input/output names with their shapes and dtypes, the aliasing and mutation rules (which inputs are
+read-only, mutated in place, or accumulated, and which outputs alias them), a minimal call example,
+the supplied-output expectation, and known limitations such as unsupported dtypes, shapes, layouts,
+or special-value behavior, so the public call needs no temp brief or test. The example uses the
+exact two-argument call and shows that the caller supplies each `new_output`. The minimal call
+example must not rely on `import operator`; use `importlib` to load the delivered file under a
+non-shadowing module name, then make the exact two-argument call through that module. Do not
+create a separate usage document.
 
 There is no mandatory `main`, standard script guard, candidate CLI, task/brief/report constant,
 embedded absolute path, or task/run bookkeeping in `operator.py`. Candidate code must not call
