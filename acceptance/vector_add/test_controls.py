@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -81,6 +82,28 @@ class ProcessEvidenceTests(unittest.TestCase):
                 self.assertFalse(record["timed_out"])
                 self.assertEqual(record["terminal_markers"], [])
 
+    def test_timeout_kill_process_lookup_race_still_returns_raw_record(self):
+        process = mock.Mock()
+        process.pid = 4321
+        process.returncode = 0
+        process.communicate.side_effect = [
+            subprocess.TimeoutExpired(["controlled"], 1),
+            (b"bounded after exit race\n", b""),
+        ]
+        with mock.patch.object(controls.subprocess, "Popen", return_value=process), \
+                mock.patch.object(
+                    controls.os, "killpg", side_effect=ProcessLookupError("already exited")
+                ) as killpg:
+            record = controls.run_process(
+                ["controlled"], timeout_seconds=1
+            )
+        killpg.assert_called_once_with(4321, signal.SIGKILL)
+        self.assertTrue(record["timed_out"])
+        self.assertEqual(record["exit"], 0)
+        self.assertEqual(record["stdout"], "bounded after exit race\n")
+        self.assertEqual(record["stderr"], "")
+        self.assertEqual(record["terminal_markers"], [])
+
     def test_timeout_is_always_selected_by_the_caller(self):
         for value in (0, -1, None, "unbounded"):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -153,6 +176,21 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(result["exit"], 1)
         self.assertEqual(result["backtrack"], "local_repair")
 
+    def test_raw_exit_and_terminal_marker_must_agree(self):
+        for marker_name, raw_exit in (
+            ("VERIFY_VARIANT_PASS", 1),
+            ("VERIFY_CANDIDATE_FAIL", 0),
+        ):
+            with self.subTest(marker=marker_name, raw_exit=raw_exit):
+                record = self.invoke(self.marker(marker_name), raw_exit)
+                result = controls.classify_process(record, **self.identity())
+                self.assertEqual(record["exit"], raw_exit)
+                self.assertEqual(result["outcome"], "invalid_verify")
+                self.assertEqual(result["exit"], 2)
+                self.assertEqual(
+                    result["reason"], "raw exit and terminal marker disagree"
+                )
+
     def test_caught_test_exception_is_invalid_verify(self):
         result = controls.classify_process(
             self.invoke(self.marker("INVALID_VERIFY"), 2), **self.identity()
@@ -204,6 +242,17 @@ class ClassificationTests(unittest.TestCase):
                 self.assertEqual(result["outcome"], "invalid_verify")
                 self.assertEqual(result["exit"], 2)
                 self.assertNotEqual(actual, expected)
+
+    def test_terminal_marker_rejects_extended_field_set(self):
+        for extension in ("runtime_sha256=" + "d" * 64, "acs=AC-ADD"):
+            with self.subTest(extension=extension):
+                record = self.invoke(self.marker() + " " + extension)
+                result = controls.classify_process(record, **self.identity())
+                self.assertEqual(result["outcome"], "invalid_verify")
+                self.assertEqual(result["exit"], 2)
+                self.assertEqual(
+                    result["reason"], "terminal marker fields are missing or extended"
+                )
 
     def test_launch_dependence_validation_is_non_authoritative_only_by_invocation(self):
         output = self.marker("VALIDATION_ONLY", scope="validation_only")
@@ -413,21 +462,36 @@ class SuiteAndCompilePolicyTests(unittest.TestCase):
                 paths[name] = path
             hashes = {name: controls.sha256_file(path) for name, path in paths.items()}
 
-            def record():
+            def record(marker_name="VERIFY_VARIANT_PASS", operator_hash=None, exit_code=0):
                 output = (
-                    f"VERIFY_VARIANT_PASS variant=tail backend=simulator scope=correctness "
+                    f"{marker_name} variant=tail backend=simulator scope=correctness "
                     f"BRIEF_SHA256={hashes['brief']} "
-                    f"tested_operator_sha256={hashes['operator']} "
+                    f"tested_operator_sha256={operator_hash or hashes['operator']} "
                     f"tested_test_sha256={hashes['test']}"
                 )
                 return controls.run_process(
-                    [sys.executable, "-I", "-B", "-c", f"print({output!r})"],
+                    [sys.executable, "-I", "-B", "-c",
+                     f"print({output!r}, flush=True); raise SystemExit({exit_code})"],
                     timeout_seconds=2,
                 )
 
             records = [record(), record()]
             passed = controls.audit_suite_identity(records, **paths)
             self.assertEqual(passed["outcome"], "pass")
+
+            mixed = controls.audit_suite_identity(
+                [record(), record(operator_hash="0" * 64)], **paths
+            )
+            self.assertEqual(mixed["outcome"], "invalid_verify")
+            self.assertEqual(mixed["exit"], 2)
+            self.assertIn("tested_operator_sha256", mixed["reason"])
+
+            non_pass = controls.audit_suite_identity(
+                [record(), record("VERIFY_CANDIDATE_FAIL", exit_code=1)], **paths
+            )
+            self.assertEqual(non_pass["outcome"], "invalid_verify")
+            self.assertEqual(non_pass["exit"], 2)
+            self.assertIn("otherwise passing suite", non_pass["reason"])
 
             paths["operator"].write_bytes(b"changed after tested process\n")
             stale = controls.audit_suite_identity(records, **paths)
@@ -688,6 +752,26 @@ class OperatorFixtureTests(unittest.TestCase):
             with self.assertRaises(test_operator.InvalidVerify):
                 test_operator.run_known_answer_controls()
 
+    def test_relative_cli_paths_return_one_clean_invalid_verify_marker(self):
+        environment = dict(os.environ)
+        environment.pop("PYASC_DRY_RUN", None)
+        record = controls.run_process(
+            [sys.executable, "-I", "-B", str(self.fixture_dir / "test_operator.py"),
+             "--operator", "operator.py", "--brief", "brief.md",
+             "--backend", "simulator", "--variant", "tail"],
+            timeout_seconds=2,
+            env=environment,
+            cwd=self.fixture_dir,
+        )
+        self.assertEqual(record["exit"], 2, record["stdout"] + record["stderr"])
+        self.assertEqual(len(record["terminal_markers"]), 1)
+        marker = record["terminal_markers"][0]
+        self.assertEqual(marker["marker"], "INVALID_VERIFY")
+        self.assertEqual(marker["variant"], "tail")
+        self.assertIn("paths must be absolute", record["stdout"])
+        self.assertNotIn("Traceback", record["stdout"] + record["stderr"])
+        self.assertNotIn("UnboundLocalError", record["stdout"] + record["stderr"])
+
     def test_good_tail_passes_with_real_ac_and_bounded_unknown_subprocess(self):
         record, result = self.invoke()
         self.assertEqual(result["outcome"], "pass")
@@ -706,6 +790,16 @@ class OperatorFixtureTests(unittest.TestCase):
         self.assertIn("stdout", child)
         self.assertIn("stderr", child)
         self.assertIn("UNKNOWN_CONTROL_COMPLETE result=passed", child["stdout"])
+
+    def test_hostile_ambient_dry_run_and_interpret_are_scrubbed(self):
+        with mock.patch.dict(
+            os.environ, {"PYASC_DRY_RUN": "1", "ASCTILE_INTERPRET": "1"}
+        ):
+            record, result = self.invoke()
+        self.assertEqual(result["outcome"], "pass")
+        self.assertEqual(record["exit"], 0)
+        self.assertEqual(record["child_processes"][0]["exit"], 0)
+        self.assertIn("CORRECTNESS_LAUNCH_PASS launch=2", record["stdout"])
 
     def test_good_empty_is_zero_launch_and_zero_storage_access(self):
         record, result = self.invoke(variant="empty")

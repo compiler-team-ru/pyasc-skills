@@ -89,7 +89,10 @@ def run_process(argv, *, timeout_seconds, env=None, cwd=None):
         stdout, stderr = process.communicate(timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
         timed_out = True
-        os.killpg(process.pid, signal.SIGKILL)
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         stdout, stderr = process.communicate()
     record = {
         "argv": list(argv),

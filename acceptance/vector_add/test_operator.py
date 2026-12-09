@@ -616,11 +616,9 @@ def make_parser():
 
 
 def actual_paths(args):
-    for value in (args.operator, args.brief):
-        if not Path(value).is_absolute():
-            raise InvalidVerify("operator and brief paths must be absolute")
     test = Path(__file__).resolve()
-    paths = {"operator": Path(args.operator), "brief": Path(args.brief), "test": test}
+    paths = {"operator": Path(args.operator).resolve(), "brief": Path(args.brief).resolve(),
+             "test": test}
     paths["expected"] = {key: sha256_file(paths[key]) for key in paths}
     return paths
 
@@ -636,6 +634,8 @@ def main(argv=None):
     args = make_parser().parse_args(argv)
     try:
         paths = actual_paths(args)
+        if not all(Path(value).is_absolute() for value in (args.operator, args.brief)):
+            raise InvalidVerify("operator and brief paths must be absolute")
         if paths["expected"]["brief"] != BRIEF_SHA256:
             raise InvalidVerify("stale_brief_identity")
         if args.backend != REQUESTED_BACKEND:
