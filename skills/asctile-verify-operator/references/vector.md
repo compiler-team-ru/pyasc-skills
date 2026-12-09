@@ -43,7 +43,9 @@ to a previously demonstrated operator. Revalidate uncovered dtype/shape/profile 
       evidence even when `assert_close` and output guards pass.
 - [ ] Every mutable output has the required **64 bytes per side**, converted to an element
       count from its actual output dtype for the selected variant, filled with fixed sentinels
-      and compared bit-for-bit to a pre-launch snapshot. Dry run compares the entire storage of
+      and compared bit-for-bit to a pre-launch snapshot. Every required `new_output` element is
+      poison-filled before every launch, and each underlying storage is snapshotted and restored
+      once per restore event, as the harness specifies. Dry run compares the entire storage of
       every mutable output, not just the guards. Guards do not prove input-read safety;
       source/index proofs and logs cover that separately.
 - [ ] Tail/pad lanes have defined values where consumed. Reduction pads use the correct
@@ -113,6 +115,12 @@ derivations with the actual compiled specialization and observable test output f
   values outside the measured interval and checks warmup and every measured output against
   the single-launch oracle before restoration. Raw measurement follows the task contract,
   never a route-fixed count or threshold.
+- attempted JIT launches recorded by the harness-owned launch guard against the JIT call sites
+  that `launch` reaches for the variant. An attempt in a declared zero-launch variant is a
+  candidate contract failure; a declared `new_output` that the harness's launch-dependence
+  control finds written without a JIT launch is host-side substitution of the UB-compute route.
+  The harness owns the guard and its unknown-variant and launch-dependence controls; this
+  checklist adds no copy of them.
 
 A candidate-caused disagreement among source values, actual specialization, and observable
 behavior is `VERIFY_CANDIDATE_FAIL`/exit 1. A tested-source hash mismatch or missing/stale

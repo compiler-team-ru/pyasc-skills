@@ -163,6 +163,10 @@ Audit the actual source/lowered specialization, not merely option names.
       state. The selected backend restores every mutable tensor before warmup and every measured
       launch outside the interval and checks every output against the single-launch oracle before
       restoration.
+- [ ] Output poison, storage-grouped snapshot/restore, the launch guard, and the
+      unknown-variant and launch-dependence controls follow the harness without a copy here. A
+      declared output that the launch-dependence control finds written without a JIT launch is
+      host-side substitution of the declared route and a candidate failure.
 - [ ] Every brief variant, including primary/tail variants when declared, has independent
       compile/memory, warmup and every measured-output correctness and guard evidence, plus the
       selected backend's raw measurement and task-contract reproducibility evidence only when

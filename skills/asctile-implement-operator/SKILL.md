@@ -97,20 +97,24 @@ def launch(
 - `inputs` contains brief-named runtime tensors/scalars plus Verify-driver-supplied `new_output`
   targets. The Verify driver owns guarded allocation.
 - The `variant` argument is required even for one variant. An unknown variant raises `ValueError`
-  before JIT launch and tensor access, and before positive-grid derivation.
+  before JIT launch and tensor access, and before positive-grid derivation. Verify checks this
+  with its own unknown-variant control; a missing or late `ValueError` is candidate failure.
 - The returned mapping contains exactly the declared semantic output set under the declared brief
   output names, with no missing or extra keys, including auxiliary, mutated, accumulated, and
   in-place outputs.
 - `launch` fills and returns the identical supplied `new_output` tensor under the same name and
-  never allocates a replacement. Mutated, accumulated, and in-place tensors are the existing
-  supplied tensors; returning only a new tensor while hiding a mutation is invalid.
+  never allocates a replacement. Verify supplies each target poison-filled, so every required
+  element must be written on every launch; an element left unwritten is candidate failure.
+  Mutated, accumulated, and in-place tensors are the existing supplied tensors, restored by
+  Verify to their declared initial state before every launch; returning only a new tensor while
+  hiding a mutation is invalid.
 - Multi-kernel, multi-launch, multi-output, in-place/accumulate, and zero-launch no-op
   implementations use the same signature. A zero-launch branch returns the mathematically required
   outputs before deriving a positive grid or accessing tensor storage. An empty no-op is not forced
-  through a dummy kernel. A zero-launch output is the exact declared empty supplied storage. Use an
-  access-recording `Mapping`/tensor-storage wrapper plus zero-device-task observation to verify the
-  no-tensor-access rule; distinguish the host mapping lookup needed to return supplied outputs from
-  tensor storage access.
+  through a dummy kernel. A zero-launch output is the exact declared empty supplied storage.
+  Verify owns the access-recording `Mapping`/tensor-storage adapter and the launch guard that
+  verify the no-tensor-access rule; the host mapping lookup needed to return supplied outputs is
+  not tensor storage access.
 - `launch` performs tiling/grid selection, launch ordering, and every kernel call required by the
   phase graph. Host-only helpers may prepare values but may not launch around the public boundary.
 
@@ -128,7 +132,8 @@ or special-value behavior, so the public call needs no temp brief or test. The e
 exact two-argument call and shows that the caller supplies each `new_output`. The minimal call
 example must not rely on `import operator`; use `importlib` to load the delivered file under a
 non-shadowing module name, then make the exact two-argument call through that module. Do not
-create a separate usage document.
+create a separate usage document. The parent's source audit checks this docstring as a
+source-audit requirement, not as an executable acceptance criterion.
 
 There is no mandatory `main`, standard script guard, candidate CLI, task/brief/report constant,
 embedded absolute path, or task/run bookkeeping in `operator.py`. Candidate code must not call

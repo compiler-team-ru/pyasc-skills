@@ -41,7 +41,9 @@ without changing the backend or creating any auxiliary handoff file.
 When the brief requests compile-only or the compile phase of a runtime verification:
 
 1. Create a fresh explicit `PYASC_CACHE_DIR` and invoke the canonical test with intentional
-   `PYASC_DRY_RUN=1`; all other gated variables follow the harness.
+   `PYASC_DRY_RUN=1`; all other gated variables follow the harness. Intentional dry run belongs
+   only to this compile-only invocation and to the named `--launch-dependence-control`, whose
+   mechanics and outcomes the harness owns.
 2. Exercise the actual candidate JIT path only through the keyword-only `launch` boundary.
    Require real compilation and compiler-reported memory metadata, and pass
    `Launcher.check_memory_overflow` against the queried active profile.
@@ -67,13 +69,16 @@ condition not fully satisfied produce `NOT_RUN`/exit 3 without publication.
 
 For each brief variant, use a separate canonical process and generate inputs once from the
 independent brief contract. The Verify-owned test allocates and snapshots every mutable tensor
-and every mutable-output guard as specified by the harness. Cache and capture locations are
+and every mutable-output guard as specified by the harness, which also owns the per-launch
+`new_output` poison and the storage-grouped snapshot/restore. Cache and capture locations are
 sibling temp, outside the three-file workspace.
 
 For warmup and every repeated launch:
 
-1. Restore every mutable tensor to the declared initial state before the launch and outside any
-   measured interval; perform any restoration synchronization outside that interval.
+1. Poison every required `new_output` payload and restore every mutable tensor to the declared
+   initial state before the launch and outside any measured interval, restoring each underlying
+   storage once per restore event as the harness specifies; perform any restoration
+   synchronization outside that interval.
 2. Synchronize with `rt.synchronize()`, invoke the complete candidate `launch`, and synchronize
    again. Do not call a JIT kernel directly from the test.
 3. Outside any measured interval, capture all semantic outputs and guarded storage, then check
@@ -82,7 +87,9 @@ For warmup and every repeated launch:
    launch.
 
 A zero-launch no-op instead observes zero JIT tasks and no tensor storage access, returns the
-exact declared output, and marks measurement `not_applicable`. When correctness is requested, its
+exact declared output, and marks measurement `not_applicable`. Verify observes it with the
+launch guard and recording adapter the harness owns, which also carry the harness's
+unknown-variant control; the candidate supplies neither. When correctness is requested, its
 correctness AC, including AC-EMPTY when declared, must still report `passed`; measurement N/A is not
 AC N/A and compile-only does not establish correctness. Empty-domain
 identity math is not forced into that no-op rule, and zero-launch is never used as a compile

@@ -112,6 +112,11 @@ queried active-profile capacities. Either part alone is not `MEMORY_CHECK`.
       padded C lanes. Every mutable output has bit-identical 64-byte guards on both sides,
       converted to elements using its actual dtype, while source/index proofs separately
       cover input reads.
+- [ ] Every required `new_output` element is poison-filled before every launch, and each
+      underlying storage is snapshotted and restored once per restore event,
+      as the harness specifies. The harness-owned launch guard, unknown-variant control, and
+      launch-dependence control apply unchanged; a declared output that the control finds
+      written without a JIT launch is host-side substitution of the Cube path.
 - [ ] For a brief whose operand layout needs no transpose, any actual transpose is
       unjustified and must be reconciled with the brief and evidence. Design labels such as
       NONE/L1/L0 are not mistaken for installed API enums.

@@ -74,15 +74,17 @@ API details and does not permit launching before profiler setup:
    replacement/new-output allocation is forbidden. Existing in-place/accumulated inputs retain
    their supplied storage. Zero-launch outputs still have exact declared empty storage.
 3. Snapshot every mutable tensor in its actual resident storage, including every guard and reused
-   output's declared initialization. Record initial hashes before any launch.
+   output's declared initialization, grouped by underlying storage as the harness specifies.
+   Record initial hashes before any launch.
 4. Create and configure the Verify-owned profiler described in §3, including its sibling-temp raw
    output destination and requested metric types, before any warmup or measured launch.
 
 For each warmup or measured launch:
 
-1. Before every launch, restore all mutable tensors to those initial values and restore reused
-   output initialization in the same supplied storage; do not replace it. Complete the restore
-   and its device synchronization **outside the measured interval**.
+1. Before every launch, poison every required `new_output` payload and restore all mutable
+   tensors to those initial values in the same supplied storage, once per underlying storage per
+   restore event as the harness specifies; do not replace it. Complete the restore and its device
+   synchronization **outside the measured interval**.
 2. Invoke only the candidate's keyword-only `launch`. Do not directly invoke a JIT kernel, call
    candidate-owned profiling, or use `asctile.autotune` as a correctness or measurement oracle.
 3. Use the probed installed NPU synchronization operation to synchronize all work belonging to
@@ -101,7 +103,9 @@ For each warmup or measured launch:
    profiler noise or a measurement-only failure.
 
 For a zero-launch no-op, record no NPU task and no tensor storage access and mark measurement
-`not_applicable`; do not create a dummy NPU launch to obtain a duration.
+`not_applicable`; do not create a dummy NPU launch to obtain a duration. Verify observes it with
+the launch guard and recording adapter the harness owns, which also carry the harness's
+unknown-variant control; the candidate supplies neither.
 
 ## 3. Verify-owned Profiler and raw task-time evidence
 
@@ -186,8 +190,8 @@ performance. Performance PASS additionally requires comparable measured evidence
 required variant and the exact scope above. An invalid Verify procedure produces
 `INVALID_VERIFY`/exit 2 and requires a fresh valid run before any scoped delivery or publication.
 Retryable inconclusive measurement produces `MEASUREMENT_UNSATISFIED`/exit 4 and repeats only the
-measurement operation under the brief's explicit policy with unchanged candidate and brief. After
-the task policy, mandatory performance stops without publication. Correctness-only delivery
+measurement operation under the brief's explicit policy with unchanged candidate, test, and brief.
+After the task policy, mandatory performance stops without publication. Correctness-only delivery
 requires prior brief permission and a separate fresh full correctness-scope suite with exit 0 and
 exact `VERIFY_VARIANT_PASS scope=correctness` markers for every variant. No noise, tie, retry,
 sample-count, or promotion number is supplied by NPU mechanics.

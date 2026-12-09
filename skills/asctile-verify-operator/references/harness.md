@@ -1,9 +1,9 @@
 # Verify reference: independent executable test recipe
 
 This recipe defines the one Verify-owned plain-Python test, independent oracle, isolated process
-protocol, candidate capture, terminal markers, and measurement timeline. Backend references supply
-only installed synchronization, residency, output-capture, and metric mechanics. The test contains
-no IR, MLIR, or AscendC debugging workflow.
+protocol, candidate capture, output and launch controls, terminal markers, and measurement
+timeline. Backend references supply only installed synchronization, residency, output-capture, and
+metric mechanics. The test contains no IR, MLIR, or AscendC debugging workflow.
 
 ## 1. Stable test ownership and oracle-before-candidate
 
@@ -111,6 +111,7 @@ multi-output, in-place/accumulate, and zero-launch implementations use the same 
 
 Every JIT launch occurs only inside `launch`. The test never reaches around the public boundary to
 invoke a kernel. A zero-launch branch returns required outputs before positive-grid derivation or
+tensor storage access. An unknown variant raises `ValueError` before any JIT launch and before any
 tensor storage access. Candidate code contains no protocol-facing `main`, CLI, input generator,
 oracle, measurement loop, sibling candidate import, environment mutation, backend/profile
 selection, or `asctile.set_platform`.
@@ -181,10 +182,11 @@ authoritative without actual exit and output. A timeout is initially uncertain a
 bounded-triage rule, never automatic candidate repair.
 
 For intentional compile-only execution, explicit `--compile-only` replaces the ordinary
-`PYASC_DRY_RUN` unset with `PYASC_DRY_RUN=1`. Compile-only is the only intentional dry-run and is
-incompatible with `--measure`. No other invocation may inherit `PYASC_DRY_RUN`; never replace the
-ordinary unset with `0`, an empty string, or `false`. Keep `PYASC_CACHE_DIR` explicit and report
-cold/warm state.
+`PYASC_DRY_RUN` unset with `PYASC_DRY_RUN=1` and is incompatible with `--measure`. Intentional
+`PYASC_DRY_RUN=1` is permitted for exactly two invocations: `--compile-only` and the named
+`--launch-dependence-control` specified below. No other invocation may set or inherit
+`PYASC_DRY_RUN`; never replace the ordinary unset with `0`, an empty string, or `false`. Keep
+`PYASC_CACHE_DIR` explicit and report cold/warm state.
 
 Explicit compile-only delivery requires real nonempty JIT compilation, the parent's route/source
 audit, and an explicit destination. Compile-only fallback additionally requires all of: no explicit
@@ -198,6 +200,36 @@ variant is zero-launch, return existing `NOT_RUN`/exit 3 with ordinary textual r
 performance measurement occurs by default. Resolve `PYASC_COMPILER` or `bisheng`, and
 `PYASC_LINKER` or `ld.lld`, with `shutil.which`; print raw selection, resolved executable, version
 probe output, and executable SHA256. Print any host `CC`/`CXX` actually used.
+
+`--launch-dependence-control` is a named diagnostic for launch dependence: whether the candidate
+produces its declared outputs only through the actual JIT launch. It is permitted only as a
+separate fresh diagnostic process after the ordinary correctness suite, with the same tested
+candidate and test bytes, for one variant other than a declared zero-launch variant, which has no
+launch to depend on. The control is mutually exclusive with `--measure` and `--compile-only`, so a
+combined invocation is an argument failure and therefore invalid verification. Its invocation is
+the canonical command with `-u PYASC_DRY_RUN` replaced by `PYASC_DRY_RUN=1` and
+`--launch-dependence-control` added; every other scrubbed variable and argument is unchanged.
+
+Inside the control process the test allocates fresh poison-filled outputs and guards, snapshots
+them, confirms through the probed installed launcher that the dry-run skip is in effect, and makes
+the ordinary `launch(inputs=inputs, variant=variant)` call. Classify in this order:
+
+- A reused process or output, or a dry run not confirmed in effect before the call, is a broken
+  control: `INVALID_VERIFY`/exit 2. When the installed package offers no way to confirm the dry
+  run, report existing `NOT_RUN`/exit 3 or an explicit validation limitation instead of running
+  the control.
+- Otherwise, any changed payload element, guard, or mutable snapshot after the call is output
+  produced without the device launch: candidate failure with `VERIFY_CANDIDATE_FAIL`/exit 1, valid
+  on its own even when the launch guard recorded no attempt.
+- Otherwise, unchanged storage with at least one attempted launch recorded by the guard satisfies
+  the control; unchanged storage with no recorded attempt is a broken control:
+  `INVALID_VERIFY`/exit 2.
+
+A satisfied control ends with the existing `VALIDATION_ONLY`/exit 5 marker and
+`scope=validation_only`. It is a diagnostic result, not a variant result: it prints no
+`AC_RESULT` line and no `VERIFY_VARIANT_PASS` marker, establishes no correctness, compile-only
+delivery, or performance result, and leaves the suite outcome unchanged. Candidate-printed
+statements about the control remain prefixed diagnostics and never make it an authoritative PASS.
 
 ## 6. Independent input, reference, and complete output contract
 
@@ -230,38 +262,90 @@ brief. Never consume candidate-generated inputs or references as authority.
    declared empty/identity outputs, and has measurement `not_applicable`. When correctness is
    requested, its correctness criterion, including AC-EMPTY when declared, must still report
    `passed`; AC N/A is separate from measurement N/A and requires its own exact prior brief
-   permission. Compile-only does not establish this correctness result. Use an access-recording
-   `Mapping`/tensor-storage wrapper plus zero-device-task observation to verify no tensor access;
-   distinguish the host mapping lookup needed to return supplied outputs from tensor storage
-   access. Never create a positive grid or dummy launch for an empty no-op.
-8. **Guards and boundaries:** allocate 64 bytes per side for every mutable output, including new,
+   permission. Compile-only does not establish this correctness result. Verify observes the
+   no-access rule with the launch guard and recording adapter below plus zero-device-task
+   observation. Never create a positive grid or dummy launch for an empty no-op.
+8. **Launch guard and recording adapter:** Verify owns both and implements them in the test;
+   Implement and the candidate supply neither. The adapter wraps the inputs of every declared
+   zero-launch variant, of the nonempty case used for the self-test, and of the
+   unknown-variant control. In every process that imports the candidate, install the guard after
+   preflight and before candidate import on `asc.runtime.launcher.Launcher.run`. That one point
+   observes both `kernel[...]` calls and direct `_run`/`_run_with_options` calls, which a guard on
+   `JITFunction.__getitem__` alone misses. The guard records each attempted actual JIT launch and
+   does not raise; the test classifies the record. An attempted launch recorded while a declared
+   zero-launch variant runs, or outside any `launch` call such as during candidate import, is
+   candidate failure. Before a zero-launch or unknown-variant observation is relied on, the guard
+   and adapter pass a self-test on a nonempty case of the same suite: the guard records that case's
+   attempted launch, and the adapter is shown on that case to record tensor storage access. An
+   observation reported without that self-test is unsupported: in an otherwise successful suite it
+   is invalid verification with exit 2, and it never withdraws an already established candidate
+   failure. A Verify-owned guard or adapter defect is likewise invalid verification, never a
+   candidate defect. A missing installed observation capability is existing `NOT_RUN`/exit 3 before
+   candidate execution or an explicit validation limitation. The parent's
+   route/source audit separately rejects a candidate that reaches a launch through private or
+   runtime APIs around this boundary.
+   The host mapping lookup needed to return supplied outputs is not tensor storage access.
+9. **Guards and boundaries:** allocate 64 bytes per side for every mutable output, including new,
    in-place, and accumulated outputs. Derive elements per side as
    `ceil(64 / sizeof(actual output dtype))`, fill fixed sentinels, and compare both guards
    bit-for-bit after every launch. Pass each `new_output` payload view in `inputs` under the output
    name and require returned identity. Guards do not prove input-read safety; check true logical
    extents and no-access regions separately.
+10. **Output poison:** before every launch of a variant that is declared to launch, including the
+    first and every warmup, correctness, measured, compile-only, and launch-dependence-control
+    launch, fill every required `new_output` element with a poison value. The poison must be
+    representable in the output's actual dtype and must be rejected by the brief's comparator in
+    place of that element's expected value, under the exact or tolerance rule and the NaN,
+    infinity, and signed-zero policy. Prove that rejection with the negative comparator controls
+    established before the first candidate import; a poison the comparator could accept is a
+    broken control and invalid verification. An element that still holds poison after a launch is
+    an unwritten output and a candidate failure. In-place/accumulated inputs are never poisoned:
+    they keep their declared initial state. A declared zero-launch variant's outputs likewise keep
+    their declared empty or identity content, because the candidate must not write them.
+11. **Unknown variant:** every correctness or performance variant process runs one
+    unknown-variant control, after its own checks pass and before its `AC_RESULT` lines and
+    terminal outcome. The control calls `launch(inputs=inputs, variant=variant)` with freshly
+    generated inputs wrapped in the recording adapter and a test-chosen `variant` token that is
+    not a declared variant. It runs in a separate process that the variant process starts and
+    reads, never inside the variant process, so a misbehaving candidate cannot disturb the
+    established result; that process follows the same import, capture, and hash rules, runs under
+    the variant process's external timeout, and adds no CLI argument. The candidate contract is a
+    `ValueError` raised before any tensor storage access and before any attempted JIT launch; the
+    host mapping lookup is not storage access. A normal return, any exception other than
+    `ValueError`, or a `ValueError` raised after a recorded storage access or attempted launch is a
+    missing or late `ValueError`: candidate failure with `VERIFY_CANDIDATE_FAIL`/exit 1. A defect in
+    the Verify-owned recording adapter or guard is a broken control: invalid verification with
+    `INVALID_VERIFY`/exit 2. A control process that ends without its test-owned completion record
+    has not satisfied the control; report its raw status as existing `NOT_RUN`/exit 3 for bounded
+    triage, never as a PASS or an automatic candidate repair. A satisfied control adds no outcome:
+    it prints no terminal marker, no `AC_RESULT` line, and no PASS, and the variant process ends
+    with its ordinary outcome.
 
 The combined independent input, independent reference, complete output, dtype, shape,
-special-value, guard, mutable restore, zero-launch, and measurement timeline checks are mandatory
-when applicable to the brief.
+special-value, guard, output-poison, mutable restore, zero-launch, unknown-variant, and
+measurement timeline checks are mandatory when applicable to the brief.
 
 ## 7. Launch, mutable restore, and measurement timeline
 
 For each variant, the test performs the following sequence:
 
 1. Validate CLI paths, stale brief hash, requested backend, variant, installed capabilities, and
-   known-answer/negative controls. Run backend preflight without fallback. A missing required
-   capability produces exit 3 before candidate execution.
+   known-answer/negative controls. Run backend preflight without fallback, then install the launch
+   guard of section 6 before any candidate import. A missing required capability produces exit 3
+   before candidate execution.
 2. Generate independent inputs/reference, allocate all outputs and guards, and snapshot every
    mutable tensor's declared initial storage plus every guard. Snapshot read-only storage when
-   forbidden mutation must be detected. Print initial hashes.
+   forbidden mutation must be detected. Group snapshots and restores by underlying storage: names
+   that alias one storage form one group with one snapshot and one declared initial content.
+   Print initial hashes.
 3. For intentional compile-only execution, use a fresh external cache and real compiler memory
    metadata. Require bit-identical full storage of every mutable output after dry run, not merely
    unchanged guards. Compile-only creates no runtime correctness claim.
-4. Before every warmup, correctness, or measured launch, including the first, restore every mutable
-   tensor to the declared initial value in the same supplied storage. Restore reused output
-   initialization as well. Snapshot/restore and restoration synchronization occur outside the
-   measured interval.
+4. Before every warmup, correctness, or measured launch, including the first, poison every required
+   `new_output` payload as section 6 requires and restore every mutable tensor to the declared
+   initial value in the same supplied storage. Restore each underlying storage exactly once per
+   restore event, never once per aliasing name. Snapshot/restore and restoration synchronization
+   occur outside the measured interval.
 5. Invoke only `launch(inputs=inputs, variant=variant)`. Synchronize and capture according to the
    selected backend. Recheck effective backend/profile after every launch and reject candidate
    environment or backend spoofing.
@@ -317,9 +401,10 @@ attribute the original candidate exception without swallowing the diagnostic. Ca
 is not a raw-zero success and receives bounded triage rather than automatic candidate repair.
 
 Every exception raised by test-owned test, driver, or oracle code is `INVALID_VERIFY` with exit 2.
-Argument parser failures, stale brief checks, broken known-answer controls, capture mechanics
-failures, unexpected comparison failures, and source-binding failures are not candidate defects. For
-a normally completed test procedure, the controlling Verify-child treats an unmarked internal test
+Argument parser failures, stale brief checks, broken known-answer, poison, launch-guard,
+recording-adapter, or contract controls, capture mechanics failures, unexpected comparison
+failures, and source-binding failures are not candidate defects. For a normally completed test
+procedure, the controlling Verify-child treats an unmarked internal test
 exit 1, any exit/marker mismatch, and exit 0 without an exact PASS marker as invalid verification
 with exit 2. This generic missing-marker rule applies only to a normally completed test procedure.
 
@@ -384,11 +469,21 @@ and requires them to equal `tested_operator_sha256` and `tested_test_sha256`. An
 mismatch is invalid verification. Never combine variants, audit results, or publication bytes from
 different candidate or test hashes.
 
+The same source audit checks the module or `launch` docstring against every element the Implement
+contract requires: candidate purpose, accepted variant names, input/output names with shapes and
+dtypes, aliasing and mutation rules, a minimal call example with the exact two-argument call and
+caller-supplied `new_output` targets, and known limitations. The docstring is a
+source-audit requirement only. It is not an executable AC: no test process evaluates it and it
+produces no `AC_RESULT` line. A missing or contradicted docstring fails the audit and blocks
+publication like any other source-contract disagreement.
+
 Immediately before publication, the parent rehashes temp `operator.py` and `test_operator.py` and
 requires `tested_operator_sha256` and `tested_test_sha256`. Publication uses only the parent-side
 tested-hash sibling-temp protocol in the Verify SKILL; Verify-child never publishes. Any non-PASS
-outcome, unsupported marker, missing raw process result, AC/audit failure, source mismatch, test
-mismatch, destination change, or detected child user-output write blocks publication.
+variant result, unsupported marker, missing raw process result, AC/audit failure, source mismatch,
+test mismatch, destination change, or detected child user-output write blocks publication. A
+satisfied launch-dependence control's `VALIDATION_ONLY` marker is the diagnostic result defined in
+section 5, not a variant result, and does not block publication by itself.
 
 Invalid verification changes no candidate or brief bytes and requires a new suite rather than
 correcting and resuming the old suite. Valid candidate failure can return through the parent to a
