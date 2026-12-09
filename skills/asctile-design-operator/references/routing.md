@@ -182,14 +182,37 @@ remain open.
 | Required heading | Required content |
 |---|---|
 | **Request and clarifications** | Task ID, monotonic brief revision and superseded revision when applicable; original math/request and answers; exact scalar rules, reduction semantics, special-value policy, determinism and zero-extent semantics. |
-| **Acceptance criteria** | Unique `AC-*` criteria linked to semantic outputs, variants and executable cases; requested correctness/compile/performance/validation scope; independent output and guard checks, repeat/mutation rules and measurement status. Validation-only evidence is never a supported PASS. |
+| **Acceptance criteria** | Unique `AC-*` criteria, each declared exactly once as an acceptance entry with explicit required variants and scopes, executable cases, and any permitted `(AC, variant)` `not_applicable` pairs; requested correctness/compile/performance/validation scope; independent output and guard checks, repeat/mutation rules and measurement status. Validation-only evidence is never a supported PASS. |
 | **Tensors and variants** | Every scalar/tensor name, role, shape, dtype, layout/broadcast and alias/storage rule; every named variant and all shape/dtype/scalar/special-case bindings. |
 | **Input generation** | Deterministic generator or explicit values, seed, draw order, casts and input domain per variant, with provenance. |
 | **Independent reference and comparison** | Independent oracle math, evaluation precision/order, intermediate and output casts per output; exact/bitwise or approximate comparison and tolerances per output/variant, including special-value rules. |
 | **Mutation and boundaries** | Read-only/new/in-place/accumulate behavior, initialization, ownership, output mapping and restore rules; logical extents, no-access rules, padding identities, partial/empty behavior and guards for every mutable output. Verify supplies every new output; the candidate fills and returns the identical supplied tensor and never allocates a replacement. Existing mutable inputs are restored, not replaced. |
 | **Route and phase graph** | Primary route, decision basis, explicit pipe restrictions, legal alternatives considered, ordered/dependent phases, mechanisms, dataflow/residency, parallelism, launch grouping, inputs/outputs and empty branches. |
 | **Tile constraints and assumptions** | Implement-owned parameter names and symbolic rules; stable unique `constraint_id` values with kind/rule/provenance; evidence basis, assumptions and early probes; Implement-owned numerical/configuration choices without structural ambiguity. |
-| **Requested execution and scope** | Separate device profile, compilation architecture, execution backend, host backend, tensor residency, explicitness, fallback rule and validation limitations; performance objective or **Performance: not requested**, plus measurement and comparability rules. |
+| **Requested execution and scope** | Separate device profile, compilation architecture, execution backend, host backend, tensor residency, explicitness, fallback rule and validation limitations; `compile_only_fallback` and `correctness_only_after_unsatisfied_measurement`, each exactly `permitted` or `forbidden`; performance objective or **Performance: not requested**, plus measurement and comparability rules. |
+
+Each acceptance entry starts with its unique `AC-*` token and explicitly states `required variants`,
+`required scopes`, and `permitted AC not_applicable` (`none` when there are no such pairs). Each
+permitted N/A entry names an exact `(AC-*, variant)` pair; an omitted declaration permits none.
+Later references to an AC are cross-references, not additional declarations. These declarations
+remain ordinary Markdown for the parent and Verify-child; the test runtime never parses them from
+Markdown.
+
+Both `compile_only_fallback` and `correctness_only_after_unsatisfied_measurement` accept exactly
+`permitted|forbidden` and default to `forbidden` when omitted. Compile-only fallback is available
+only when the user made no explicit backend choice, no validated runtime is available, compilation
+is available, and the brief already declares `compile_only_fallback: permitted`. It is never a
+response to candidate, test, or measurement failure. Explicit compile-only delivery requires real
+nonempty compilation, the parent's source audit, and an explicit destination. A zero-launch no-op is
+never run as a compile specialization; if every requested compile-only variant is zero-launch, use
+existing `NOT_RUN`/exit 3 with the ordinary textual reason `no_jit_specialization`, never a dummy
+launch or PASS.
+
+`correctness_only_after_unsatisfied_measurement: permitted` is the sole prior permission for a
+separate fresh correctness-scope suite after unsatisfied measurement. When it is `forbidden`,
+mandatory performance cannot downgrade to correctness. AC `not_applicable` is acceptance-coverage
+state and is never measurement `not_applicable`. A zero-launch correctness criterion such as
+AC-EMPTY must report `passed`; only its measurement may be `not_applicable`.
 
 Stable constraint IDs survive revisions while their meaning stays constant; changed
 meaning requires a new ID and a record of the superseded one. Constraint expressions are
@@ -216,11 +239,14 @@ traceability pattern, not the task-specific values.
 - Performance: not requested.
 
 ## Acceptance criteria
-- **AC-EMPTY** → variant `empty`, output `out`: for `N=0`, return exact empty fp32
-  storage, perform no JIT launch or tensor access, and use an empty independent oracle.
-- **AC-TAIL** → variant `tail`, output `out`: for `N=7`, every element matches the
-  independent fp32 reference bitwise, including signed zero; all output guards remain
-  intact and no access occurs outside `[0,N)`.
+- **AC-EMPTY** → required variants: `empty`; required scopes: `correctness`; permitted AC
+  `not_applicable`: none. Output `out`: for `N=0`, return exact empty fp32 storage, perform no JIT
+  launch or tensor access, and use an empty independent oracle. AC-EMPTY must report `passed`; its
+  separate measurement state is `not_applicable`.
+- **AC-TAIL** → required variants: `tail`; required scopes: `correctness`; permitted AC
+  `not_applicable`: none. Output `out`: for `N=7`, every element matches the independent fp32
+  reference bitwise, including signed zero; all output guards remain intact and no access occurs
+  outside `[0,N)`.
 - Verification scope: correctness. Each launch starts from the declared initial tensors.
 
 ## Tensors and variants
@@ -286,7 +312,9 @@ traceability pattern, not the task-specific values.
   execution choice; backend fallback is not permitted.
 - Scope is requested simulator correctness only, with no conclusion about another
   execution environment or performance. Measurement is `not_requested` for AC-TAIL and
-  `not_applicable` for AC-EMPTY.
+  `not_applicable` for AC-EMPTY; this measurement N/A does not make AC-EMPTY N/A.
+- `compile_only_fallback`: `forbidden`.
+- `correctness_only_after_unsatisfied_measurement`: `forbidden`.
 ```
 
 ## 6. Optional full performance section
@@ -343,8 +371,9 @@ correctness PASS; measurement is requested for AC-TAIL and stays `not_applicable
 AC-EMPTY; and the scope sentence claims only simulator correctness and
 simulator-relative performance. The execution backend stays `simulator`, so the metric is
 simulator ticks and every performance conclusion carries an explicit simulator-relative
-limitation. Add an `AC-PERF-TAIL` criterion that traces the following decisions to the
-`tail` variant and its executable measurement case:
+limitation. Add an `AC-PERF-TAIL` acceptance entry declaring required variant `tail`, required
+scope `performance`, and no permitted AC N/A, tracing the following decisions to its executable
+measurement case:
 
 - **Metric (user):** simulator ticks scoped to the whole launch (`whole_launch`). For each
   sample, the Verify-owned test reads `rt.current_tick()` before and after the complete
@@ -413,7 +442,9 @@ Never ask about Cube versus Vector, residency, tile sizes, `cv_ratio`, `DistribM
 A structural defect can invalidate the route, transfer, output mapping, mutation model,
 or empty-branch behavior. Re-run semantic extraction only for clarified facts, then
 repeat capability query and legal-route enumeration against the original request plus
-the defect evidence. Reissue the complete human brief in full, including every dependent
-section and acceptance link. Preserve constraint IDs whose meanings did not change and
-identify any replaced IDs explicitly. Increment the brief revision and require the later
-test to refresh `BRIEF_SHA256` against the reissued bytes.
+the defect evidence. A fresh Design child reissues the complete human brief in full, including
+every dependent section and acceptance link. Preserve constraint IDs whose meanings did not change
+and identify any replaced IDs explicitly. Increment the brief revision. If candidate internals were
+already read, the changed brief requires a new suite: a fresh Verify-child independently authors a
+new test against the reissued bytes before candidate reading, rather than merely refreshing
+`BRIEF_SHA256` in the old test.

@@ -18,11 +18,18 @@ architecture, execution backend, host backend, and tensor residency are separate
 
 | Skill | Stage | Responsibility |
 |---|---|---|
-| `asctile-design-operator` | Design | Produce a complete human Markdown brief in session temp, ask a targeted question, or return installed-evidence infeasibility |
-| `asctile-implement-operator` | Implement | Produce only a source-only working `operator.py` in session temp plus disposable non-authoritative diagnostics |
-| `asctile-verify-operator` | Verify | Independently derive and run `test_operator.py`, audit route/source/correctness and requested measurement, and atomically publish only a supported candidate |
+| `asctile-design-operator` | Design | A fresh Design child produces a complete human Markdown brief in session temp, asks a targeted question, or returns installed-evidence infeasibility |
+| `asctile-implement-operator` | Implement | A fresh Implement child produces only a source-only working `operator.py` in session temp plus disposable non-authoritative diagnostics; it never creates, edits, reads, or runs the test |
+| `asctile-verify-operator` | Verify | A fresh Verify child independently derives or reviews/adopts and runs `test_operator.py`, then returns the scoped suite without publishing |
 
-Deliver is Verify's accepted scoped result, not a fourth skill. No orchestrator or Tune skill is
+The controlling parent dispatches Design, Implement, and Verify as **separate fresh child
+sessions** and authors no brief, candidate, test, or evidence artifact. Children return their
+artifacts and results to the parent. The parent performs the mechanical AC audit and tool-based
+route/source and child-write audits, then alone publishes a supported candidate after PASS and all
+audits. Verify-child never publishes. The single complete publication protocol is in
+[Verify: Parent-side AC audit and publication](skills/asctile-verify-operator/SKILL.md#parent-side-ac-audit-and-publication).
+
+Deliver is the parent's accepted scoped result, not a fourth skill. No orchestrator or Tune skill is
 part of Patch 3. Implement diagnostics never deliver a candidate or supply an authoritative
 measurement. See [Design](skills/asctile-design-operator/SKILL.md),
 [Implement](skills/asctile-implement-operator/SKILL.md), and
@@ -50,12 +57,18 @@ The ordinary session-temp workspace contains exactly three files:
 
 `brief.md` is Design-owned, working `operator.py` is Implement-owned, and `test_operator.py` is
 Verify-owned. Cache, smoke, profiler, capture, and evaluation output use sibling temp locations,
-never additional files in the three-file workspace. `<user-output>` is an explicitly selected user
-destination or the current user-session CWD. Session temp is never inside `<user-output>`;
-`<user-output>` is never inside session temp. Use harness session temp or a disjoint directory
-under `/tmp`; do not use `<CWD>/.tmp` when the CWD is `<user-output>`.
+never additional files in the three-file workspace. Before dispatching Design, the parent generates
+`run-id` as UUID4 hex with `uuid.uuid4().hex` and uses collision-checked exclusive creation of the
+run directory. A collision requires a fresh UUID4 and another exclusive-create attempt; never reuse
+an existing run directory. The parent creates no workspace file.
 
-Only `operator.py` is added to `<user-output>` after a supported full-suite PASS. Candidate failure,
+`<user-output>` is an explicitly selected user destination or the current user-session CWD. Session
+temp is never inside `<user-output>`; `<user-output>` is never inside session temp. Use harness
+session temp or a disjoint directory under `/tmp`; do not use `<CWD>/.tmp` when the CWD is
+`<user-output>`.
+
+Only the parent adds `operator.py` to `<user-output>` after a supported full-suite PASS, complete AC
+coverage, and passing tool audits. Candidate failure,
 a targeted question, `INVALID_VERIFY`, `NOT_RUN`, `VALIDATION_ONLY`, mandatory
 `MEASUREMENT_UNSATISFIED`, missing overwrite permission, and every unsupported scope leave existing
 user files unchanged. Unrelated user files are never removed or modified. No default auxiliary
@@ -65,9 +78,9 @@ The three workspace files are session-scoped. Temp cleanup may delete `brief.md`
 `test_operator.py`; none of these workspace copies is durable evidence. Saving either `brief.md` or
 `test_operator.py` requires a separate explicit request and an explicit destination.
 
-Session-local backtracking uses ordinary stage calls. Limits are at most two failed same-signature
-local hypotheses, two structural reissues, and two uncertain reductions. Exhaustion stops edits and
-returns the reason plus raw output as an ordinary response.
+Session-local backtracking returns through the parent to the applicable fresh child session. Limits
+are at most two failed same-signature local hypotheses, two structural reissues, and two uncertain
+reductions. Exhaustion stops edits and returns the reason plus raw output as an ordinary response.
 
 ## Quick start
 
@@ -98,9 +111,9 @@ returns the reason plus raw output as an ordinary response.
 
 4. Expose the three directories under `skills/` through the agent harness's normal skills-loading
    mechanism. Without such a mechanism, point the agent at the repository root for direct reads.
-5. Ask for a new operator in plain language. Design creates the temporary human brief, Implement
-   creates the temporary source-only candidate, and Verify creates the temporary independent test.
-   Only a supported candidate reaches user output.
+5. Ask for a new operator in plain language. The parent dispatches fresh Design, Implement, and
+   Verify children to create the temporary brief, source-only candidate, and independent test
+   respectively. Only a parent-audited supported candidate reaches user output.
 
 The pipeline uses the user's configured environment and does not install packages or modify CANN.
 A missing prerequisite produces `NOT_RUN`/exit 3 when authoritative execution cannot run. Explicit
@@ -160,18 +173,39 @@ a non-`operator` module name. Pipeline candidate import remains the unique hash-
 ## Independent Verify and canonical command
 
 Verify owns the [independent test recipe](skills/asctile-verify-operator/references/harness.md).
-Verify writes one stable plain-Python test before reading candidate internals. The original request
+A fresh Verify-child writes or reviews/adopts one stable plain-Python test before reading candidate
+internals. The original request
 and human brief determine deterministic inputs, fixed known-answer controls, negative comparator
 controls, and the independent oracle. `BRIEF_SHA256` binds the complete brief bytes;
 `REQUESTED_BACKEND` binds the selected backend. Runtime performs only the stale-byte check and
 never parses Markdown as serialized data.
 
+The brief declares each AC's required variants/scopes and any permitted AC N/A pairs. The test embeds
+that declared mapping and emits exactly
+`AC_RESULT id=<AC-*> variant=<token> state=<passed|failed|not_run|not_applicable>` for each required
+`(AC, variant)`. For an otherwise successful suite, the parent mechanically extracts the brief's
+declared AC tokens and requires `brief_AC == embedded_declared == reported_AC`; every required pair
+must be `passed` or have exact prior brief N/A permission. Coverage never overwrites an earlier
+failure. AC N/A is distinct from measurement N/A, and zero-launch AC-EMPTY correctness must pass.
+The complete audit rule is in [Verify](skills/asctile-verify-operator/SKILL.md).
+
+A valid local candidate repair keeps brief and test byte-identical. A fresh Verify-child reviews and
+adopts the existing test's inputs, oracle, comparator/controls, and AC mapping before reading the
+repaired candidate. If adoption fails, it returns before candidate reading and the next fresh
+Verify-child starts without the old test to author a new suite. Any test, brief, or scope change
+after candidate reading, invalid Verify, or boundary breach also requires a new suite. Only a
+brief-authorized measurement-only retry with byte-identical candidate, test, and brief stays in the
+same suite.
+
 Each variant runs in a separate process from an arbitrary CWD with an external cache. Candidate
 import uses a unique hash-derived module name, never Python's standard-library `operator` module.
 Candidate stdout/stderr are captured at fd 1/2 and restored in `finally`; candidate output is never
-a verdict. Preserve raw exit, raw stdout, and raw stderr for every process.
+a verdict. The external caller (Verify-child directly or its explicitly activated machine producer)
+sets and enforces a per-variant timeout. Preserve raw exit or signal/timeout status, raw stdout, and
+raw stderr for every process.
 
-The canonical per-variant command is:
+The canonical per-variant command template is (replace angle-bracket placeholders with normalized
+identities):
 
 ```bash
 env \
@@ -187,7 +221,7 @@ env \
   python -I -B /absolute/session-temp/pyasc/run-id/test_operator.py \
     --operator /absolute/session-temp/pyasc/run-id/operator.py \
     --brief /absolute/session-temp/pyasc/run-id/brief.md \
-    --backend simulator \
+    --backend <REQUESTED_BACKEND> \
     --variant tail
 ```
 
@@ -201,50 +235,53 @@ and the route/source audit.
 
 | Exit | Test-owned marker | Meaning and publication rule |
 |---:|---|---|
-| 0 | `VERIFY_VARIANT_PASS` | Supported requested-scope PASS only; all variants and route/source audit are required before publication |
+| 0 | `VERIFY_VARIANT_PASS` | Supported requested-scope PASS only; all variants, complete AC coverage, and parent audits are required before publication |
 | 1 | `VERIFY_CANDIDATE_FAIL` | Valid candidate/contract failure; no publication |
 | 2 | `INVALID_VERIFY` | Invalid test/oracle/command/stale brief/procedure; no candidate backtrack or publication |
-| 3 | `NOT_RUN` | Required backend/environment did not run; no fallback or publication |
+| 3 | `NOT_RUN` | `authoritative execution did not complete`: required backend/environment was unavailable or bounded triage established an external crash/signal/timeout/backend limitation; no fallback, automatic candidate repair, or publication |
 | 4 | `MEASUREMENT_UNSATISFIED` | Requested measurement is unavailable, failed, or inconclusive; exit 4 never publishes |
 | 5 | `VALIDATION_ONLY` | Explicit limited evidence only; never supported PASS or ordinary publication |
 
 Every terminal marker carries variant, backend,
 `scope=correctness|compile_only|performance|validation_only`, brief hash, operator hash, and
-`tested_test_sha256`. Missing or mismatched markers are invalid verification, including exit 0
-without an exact supported
-PASS marker. Compile-only establishes no runtime correctness claim. Correctness never depends on
-measurement. Validation-only is never supported PASS.
+`tested_test_sha256`. It is the last test-owned Python stdout line, but need not be the last raw
+simulator stdout line: later runtime trailers are preserved as non-authoritative diagnostics. For a
+normally completed test procedure, missing or mismatched markers are invalid verification, including
+exit 0 without an exact supported PASS marker. External crash, signal, or timeout first receives
+bounded triage, not automatic candidate repair or generic normal-completion invalidity. Compile-only
+establishes no runtime correctness claim. Correctness never depends on measurement. Validation-only
+is never supported PASS.
 
-After measurement exit 4, any correctness-only delivery requires prior brief permission and a
-separate fresh full correctness-scope suite with exit 0 and exact
-`VERIFY_VARIANT_PASS scope=correctness` markers for every variant, followed by the route/source
-audit at one tested hash. Mandatory performance cannot silently downgrade to correctness.
+After measurement exit 4, correctness-only delivery requires prior brief
+`correctness_only_after_unsatisfied_measurement: permitted` and a separate fresh full
+correctness-scope suite with exit 0 and exact `VERIFY_VARIANT_PASS scope=correctness` markers for
+every variant, followed by the parent's AC and route/source audits at one tested hash. The field
+defaults to `forbidden`; mandatory performance then cannot downgrade to correctness.
 
 ## Tested-hash binding and atomic publication
 
-The first supported PASS marker fixes `tested_operator_sha256`; all other variants and the
-route/source audit must match `tested_operator_sha256`. Any source mismatch invalidates the whole
-suite and requires fresh full Verify. Immediately before publication, recheck temporary
-`operator.py` against `tested_operator_sha256`.
+The first supported PASS marker fixes `tested_operator_sha256`; all other variants and the parent's
+route/source audit must match `tested_operator_sha256`. Any within-suite source mismatch invalidates
+the whole suite and requires a new suite. Immediately before publication, the parent rechecks
+temporary `operator.py` against `tested_operator_sha256`.
 
 Hash `test_operator.py` before every process. The first supported PASS also fixes
-`tested_test_sha256`; every later supported-PASS marker/run and the route/source audit must use
-byte-identical `test_operator.py` at `tested_test_sha256`. Any test edit after any variant result invalidates
-the whole suite and requires a fresh full suite; no mixed-suite publication is permitted.
-Immediately before publication, recheck `test_operator.py` against `tested_test_sha256` as well.
+`tested_test_sha256`; every later supported-PASS marker/run and the parent's route/source audit must
+use byte-identical `test_operator.py` at `tested_test_sha256`. Any test edit after candidate reading
+or any variant result requires a new suite; no mixed-suite publication is permitted. Immediately
+before publication, the parent rechecks `test_operator.py` against `tested_test_sha256` as well.
 
-Publication requires a supported full-suite PASS, a passing route/source audit at the same tested
-source and test hashes, and separate explicit overwrite permission for any existing destination.
-Publication writes hidden sibling temp `.operator.py.<random>.tmp` on the destination filesystem,
-closes `.operator.py.<random>.tmp`, and compares the SHA256 of `.operator.py.<random>.tmp` against
-`tested_operator_sha256`. Exclusive `mkstemp` normally yields mode 0600: before `os.replace`, set an
-appropriate normal mode for a new file while respecting umask, or preserve the authorized existing
-destination mode. Then use one atomic `os.replace` to publish only `operator.py` to `<user-output>`.
-Delivered bytes must match `tested_operator_sha256`.
+Only the parent publishes, after supported full-suite PASS, complete AC coverage, and passing
+route/source and child-write tool audits at the same tested source/test hashes. The parent confirms
+that the destination is unchanged since its pre-child baseline and that no child wrote to user
+output; an existing destination also requires separate explicit overwrite permission. Publication
+uses one atomic sibling-temp replacement, with exact new/existing file modes and distinct
+pre/post-replace error rules. Verify-child never publishes.
 
-On any copy/write/hash/rename or mode-setting error, remove the temp file and preserve the
-destination byte-identical. No auxiliary publication record is created. A hard crash between sibling write and
-atomic replacement is outside the Patch-3 recovery claim.
+The full mode expressions, destination checks, and error semantics are owned solely by
+[Verify: Parent-side AC audit and publication](skills/asctile-verify-operator/SKILL.md#parent-side-ac-audit-and-publication).
+No auxiliary publication record or receipt is created. A hard crash between sibling write and atomic
+replacement is outside the Patch-3 recovery claim.
 
 ## Backend selection and metric boundaries
 
@@ -261,6 +298,11 @@ validation are distinct.
 - Available-but-unvalidated NPU permits only separately consented validation-only evidence with
   `VALIDATION_ONLY`/exit 5. Such evidence is not supported correctness, performance, or backend
   acceptance.
+- With no explicit backend choice and no validated runtime, compile-only fallback requires available
+  compilation and prior `compile_only_fallback: permitted`; it never follows candidate, test, or
+  measurement failure. Explicit compile-only delivery needs real nonempty compilation, the parent's
+  source audit, and an explicit destination. Zero-launch is not a compile specialization: all-zero
+  compile-only requests produce `NOT_RUN`/exit 3 with textual reason `no_jit_specialization`.
 - Simulator ticks are simulator-relative whole-launch evidence, never hardware latency. NPU task
   time is the selected device metric, not automatically application wall time. Simulator and NPU
   samples, scopes, and statistics are never mixed, converted, aggregated, or compared.

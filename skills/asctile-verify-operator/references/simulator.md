@@ -52,9 +52,16 @@ When the brief requests compile-only or the compile phase of a runtime verificat
    and tested source hash to stdout. Keep disposable compiler logs and captures in sibling temp.
 
 Compile-only PASS establishes compilation, not runtime execution, numerical correctness,
-simulator ticks, NPU support, or performance. If no runtime is available, only the brief's
-pre-authorized compile-only limited outcome can use the scoped terminal rules; otherwise produce
-`NOT_RUN`/exit 3 without publication.
+simulator ticks, NPU support, or performance. Explicit compile-only delivery requires at least one
+real nonempty JIT compilation, the parent's route/source audit, and an explicit destination. Never
+run a zero-launch no-op as a compile specialization. If every requested compile-only variant is
+zero-launch, return existing `NOT_RUN`/exit 3 with ordinary textual reason `no_jit_specialization`;
+do not create a dummy launch or PASS.
+
+Compile-only fallback additionally requires no explicit user backend choice, no validated runtime,
+available compilation, and prior brief `compile_only_fallback: permitted`. It is never permitted
+after candidate, test, or measurement failure. An unavailable explicit backend and every fallback
+condition not fully satisfied produce `NOT_RUN`/exit 3 without publication.
 
 ## 3. Runtime warmup and correctness
 
@@ -75,8 +82,11 @@ For warmup and every repeated launch:
    launch.
 
 A zero-launch no-op instead observes zero JIT tasks and no tensor storage access, returns the
-exact declared output, and marks measurement `not_applicable`. Empty-domain identity math is not
-forced into that no-op rule.
+exact declared output, and marks measurement `not_applicable`. When correctness is requested, its
+correctness AC, including AC-EMPTY when declared, must still report `passed`; measurement N/A is not
+AC N/A and compile-only does not establish correctness. Empty-domain
+identity math is not forced into that no-op rule, and zero-launch is never used as a compile
+specialization.
 
 Only a variant whose warmup and all required repeated correctness checks pass is eligible for a
 measurement summary. Candidate self-PASS or candidate-reported ticks are ignored as authority;
@@ -129,12 +139,14 @@ selectively discarding samples, or silently retrying.
 Host contention, simulator scheduling effects, and other valid environment variability that make
 the task's dispersion or repeatability rule fail produce `MEASUREMENT_UNSATISFIED`/exit 4 after
 correctness, not a candidate defect. Preserve independently established correctness and every raw
-sample. While the task retry policy permits, repeat only the measurement operation with unchanged
-candidate and brief and no auxiliary handoff file. After exhaustion, mandatory performance stops
-without publication. Correctness-only delivery requires prior brief permission, an explicit
-performance limitation, and a separate fresh full correctness-scope suite with exit 0 and exact
-`VERIFY_VARIANT_PASS scope=correctness` markers for every variant. Neither path claims performance
-without comparable measured evidence.
+sample. While the task retry policy permits, repeat only the measurement operation with
+byte-identical candidate, test, and brief and no auxiliary handoff file. This measurement-only retry
+does not create a new suite and preserves independently established correctness. After exhaustion,
+mandatory performance stops without publication. Correctness-only delivery requires prior brief
+`correctness_only_after_unsatisfied_measurement: permitted`, an explicit performance limitation, and
+a separate fresh full correctness-scope suite with exit 0 and exact
+`VERIFY_VARIANT_PASS scope=correctness` markers for every variant. The permission defaults to
+`forbidden`. Neither path claims performance without comparable measured evidence.
 
 A simulator-specific controlled observation or workaround is evidence about the recorded
 simulator/profile only. It is not automatically a candidate defect, an NPU fact, or a global
@@ -167,10 +179,19 @@ No new simulator execution is claimed by this documentation-only revision.
 ## 6. Observable output and interpretation
 
 The test prints raw tick/process/output/guard facts, candidate hashes before and after activity,
-and source/environment/recipe identities to stdout. Disposable raw captures stay in sibling temp;
-the session transcript preserves every failed or inconclusive invocation without creating durable
-default evidence. Durable evidence requires a separately activated extension and an explicitly
-selected destination outside default user output.
+and source/environment/recipe identities to stdout. The terminal marker is the last test-owned
+Python stdout line, not necessarily the last raw simulator stdout line. Preserve any later simulator
+runtime trailer as non-authoritative diagnostics; it cannot create, erase, or alter a verdict.
+Disposable raw captures stay in sibling temp; the session transcript preserves every failed or
+inconclusive invocation without creating durable default evidence. Durable evidence requires a
+separately activated extension and an explicitly selected destination outside default user output.
+
+An external simulator crash, signal, or external per-variant timeout is initially uncertain and
+receives bounded triage without candidate edits. When authoritative execution did not complete for
+that external cause, the controlling suite returns existing `NOT_RUN`/exit 3 with summary
+`authoritative execution did not complete`; never rewrite raw status, fabricate a marker, or start
+candidate repair automatically. A caught candidate exception remains exit 1 and a test-owned
+exception remains exit 2.
 
 - Simulator ticks are **never hardware latency**; never convert simulator ticks to nanoseconds,
   microseconds, milliseconds, or NPU task time.

@@ -7,34 +7,45 @@ no IR, MLIR, or AscendC debugging workflow.
 
 ## 1. Stable test ownership and oracle-before-candidate
 
-Verify alone writes only one stable `test_operator.py` at
-`<session-temp>/pyasc/<run-id>/test_operator.py` before reading candidate internals. Implement never
-writes or edits `test_operator.py`. The original request and complete human brief, without Implement
-reasoning, define deterministic inputs, known-answer vectors, comparison rules, and the
-task-specific independent oracle. Only after test materialization does Verify read `operator.py`
-for interface and route audit. Generic driver mechanics and the task-specific independent oracle
-live in the same stable test file.
+A fresh Verify-child alone writes only one stable `test_operator.py` at
+`<session-temp>/pyasc/<run-id>/test_operator.py` before reading candidate internals. Implement-child
+must not create, edit, read, or run `test_operator.py`. The original request and complete human
+brief, without Implement reasoning, define deterministic inputs, known-answer vectors, comparison
+rules, and the task-specific independent oracle. Only after test materialization or adoption does
+Verify-child read `operator.py`; the parent later performs the tool-based route/source audit.
+Generic driver mechanics and the task-specific independent oracle live in the same stable test file.
 
 The oracle-before-candidate rule prohibits expected values derived from candidate output, candidate
 helpers, candidate constants, printed self-PASS, smoke observations, or implementation
 intermediates. Review the generated oracle against every brief acceptance criterion independently.
-A local candidate fix leaves `test_operator.py` byte-identical. A brief change requires oracle
-review and deliberate rebinding to the reissued brief; unchanged semantics never justify changing
-expected output to match the candidate.
+A valid local candidate fix leaves both `brief.md` and `test_operator.py` byte-identical. Before
+reading repaired candidate internals, a fresh Verify-child reviews the existing test's deterministic
+inputs, independent oracle, comparator and negative controls, and embedded declared AC mapping
+against the current brief, then explicitly adopts it only if all remain valid. If the fresh
+Verify-child cannot adopt that test, it returns without reading the candidate; the next fresh
+Verify-child starts without the old test as an input and independently authors a new suite.
+
+Any test, brief, or requested-scope change after candidate reading, any invalid Verify, and any
+ownership/boundary breach requires a new suite rather than an in-place continuation. A brief change
+is never merely rebinding the old suite. Unchanged semantics never justify changing expected output
+to match the candidate. A measurement-only retry under the brief's explicit retry policy, with
+candidate, test, and brief byte-identical, remains in the same otherwise valid suite.
 
 Embed the following creation-time constants directly in `test_operator.py`:
 
 - `BRIEF_SHA256`: SHA256 of the complete `brief.md` bytes;
 - `REQUESTED_BACKEND`: exactly the brief-selected execution backend;
-- every required variant, requested supported scope, and explicit measurement terms.
+- every required variant, requested supported scope, and explicit measurement term;
+- the brief's complete declared AC→required variants/scopes mapping and every permitted
+  `(AC, variant)` `not_applicable` pair, without adding marker fields.
 
 Runtime hashes `brief.md` and compares the digest with `BRIEF_SHA256`. A mismatch is
 `INVALID_VERIFY`. Runtime does not parse Markdown as serialized data; executable cases already
 encode the reviewed request/brief semantics.
 
 Establish fixed known-answer oracle vectors and negative comparator controls before the first
-candidate import and after every test change. Known-answer expectations are literal values derived
-from the request/brief math. Negative controls must prove rejection of wrong values, wrong dtype,
+candidate import in every suite; every test change starts a new suite after candidate reading.
+Known-answer expectations are literal values derived from the request/brief math. Negative controls must prove rejection of wrong values, wrong dtype,
 wrong shape, missing outputs, special-value mismatches, and changed guards as applicable. Passing
 controls do not replace independent brief-to-oracle review.
 
@@ -132,7 +143,8 @@ candidate contract failure.
 
 ## 5. Canonical CLI, environment scrub, and raw process evidence
 
-The canonical per-variant command is exactly:
+The canonical per-variant command template is exactly (replace angle-bracket placeholders with the
+normalized identities):
 
 ```bash
 env \
@@ -148,7 +160,7 @@ env \
   python -I -B /absolute/session-temp/pyasc/run-id/test_operator.py \
     --operator /absolute/session-temp/pyasc/run-id/operator.py \
     --brief /absolute/session-temp/pyasc/run-id/brief.md \
-    --backend simulator \
+    --backend <REQUESTED_BACKEND> \
     --variant tail
 ```
 
@@ -160,15 +172,27 @@ locations. All paths come from CLI arguments rather than CWD or sibling imports.
 
 Each variant runs in a separate process with an external cache. Every process importing the
 candidate uses `python -I -B`. Never iterate over variants or submissions in one Python process.
-Preserve raw exit, raw stdout, and raw stderr for every process, including failures and missing
+The external caller (Verify-child directly or its explicitly activated machine producer) sets and
+enforces a per-variant timeout outside `test_operator.py`; an internal test watchdog does not replace
+that boundary. Preserve raw exit or
+signal/timeout status, raw stdout, and raw stderr for every process, including failures and missing
 markers. Print raw process facts to the controlling session's stdout/stderr; no verdict is
-authoritative without actual exit and output.
+authoritative without actual exit and output. A timeout is initially uncertain and follows the
+bounded-triage rule, never automatic candidate repair.
 
 For intentional compile-only execution, explicit `--compile-only` replaces the ordinary
 `PYASC_DRY_RUN` unset with `PYASC_DRY_RUN=1`. Compile-only is the only intentional dry-run and is
 incompatible with `--measure`. No other invocation may inherit `PYASC_DRY_RUN`; never replace the
 ordinary unset with `0`, an empty string, or `false`. Keep `PYASC_CACHE_DIR` explicit and report
 cold/warm state.
+
+Explicit compile-only delivery requires real nonempty JIT compilation, the parent's route/source
+audit, and an explicit destination. Compile-only fallback additionally requires all of: no explicit
+user backend choice, no validated runtime available, available compilation, and prior brief
+`compile_only_fallback: permitted`. It is never allowed after candidate, test, or measurement
+failure. Never run a zero-launch no-op as a compile specialization. If every requested compile-only
+variant is zero-launch, return existing `NOT_RUN`/exit 3 with ordinary textual reason
+`no_jit_specialization`; do not fabricate a launch or compilation PASS.
 
 `--measure` is permitted only with a complete explicit performance contract in the brief. No
 performance measurement occurs by default. Resolve `PYASC_COMPILER` or `bisheng`, and
@@ -203,7 +227,10 @@ brief. Never consume candidate-generated inputs or references as authority.
    impose bitwise repeatability where the brief permits reordering.
 7. **Zero extents:** distinguish empty no-op behavior from nonempty empty-domain identities. A
    declared zero-launch no-op performs no JIT task and no tensor storage access, returns exact
-   declared empty/identity outputs, and has measurement `not_applicable`. Use an access-recording
+   declared empty/identity outputs, and has measurement `not_applicable`. When correctness is
+   requested, its correctness criterion, including AC-EMPTY when declared, must still report
+   `passed`; AC N/A is separate from measurement N/A and requires its own exact prior brief
+   permission. Compile-only does not establish this correctness result. Use an access-recording
    `Mapping`/tensor-storage wrapper plus zero-device-task observation to verify no tensor access;
    distinguish the host mapping lookup needed to return supplied outputs from tensor storage
    access. Never create a positive grid or dummy launch for an empty no-op.
@@ -254,9 +281,21 @@ For each variant, the test performs the following sequence:
    metric scope, task selection, aggregation, comparability, noise, and repeat rules. Multi-launch
    metrics include every in-scope launch and never silently select the first kernel. Host contention
    or valid excessive dispersion is inconclusive measurement, not a candidate defect.
-10. Print per-criterion outcomes, first divergence, raw simulator ticks or NPU profiler records,
-    actual selectors, synchronization facts, restore evidence, and noise disposition to
-    stdout/stderr. Candidate-reported metrics are never authority.
+10. For each required `(AC, variant)`, print exactly one
+    `AC_RESULT id=<AC-*> variant=<token> state=<passed|failed|not_run|not_applicable>` on test-owned
+    Python stdout before the terminal marker. The embedded declared mapping determines the required pairs. Use
+    `not_applicable` only for an exact brief-permitted pair; `failed` and `not_run` never satisfy
+    coverage. Print first divergence, raw simulator ticks or NPU profiler records, actual selectors,
+    synchronization facts, restore evidence, and noise disposition to stdout/stderr.
+    Candidate-reported metrics are never authority.
+
+The parent applies AC coverage only to an otherwise successful suite. It mechanically extracts the
+brief's declared AC tokens and requires `brief_AC == embedded_declared == reported_AC`, then requires
+each required `(AC, variant)` to be `passed` or exactly pre-permitted `not_applicable`. Missing,
+extra, mismatched, or unauthorized AC evidence invalidates that otherwise successful suite with
+existing exit 2 and blocks publication. Coverage never replaces or upgrades a previously established
+candidate failure, invalid Verify, NOT_RUN, or measurement failure. AC N/A never substitutes for
+measurement N/A; zero-launch AC-EMPTY correctness must be `passed`.
 
 A Verify-owned collector defect is measurement failure and can invalidate verification. Missing
 measurement capability after independent correctness is measurement unavailable. Neither condition
@@ -266,21 +305,31 @@ not automatically whole-application wall time.
 
 ## 8. Top-level exception ownership
 
-One top-level main alone owns process exits and terminal markers. No helper, oracle, import routine,
-or ordinary return terminates the process without main producing exactly one test-owned terminal
-outcome.
+One top-level main alone owns normal process exits and test-owned terminal markers. No helper,
+oracle, import routine, or ordinary return terminates a normally completed test procedure without
+main producing exactly one test-owned terminal outcome.
 
-Candidate module import and candidate launch exceptions, including `SyntaxError`, `NameError`, and
-`SystemExit`, are candidate failure with exit 1 when the verifier is otherwise valid. Catch candidate
-`BaseException` only around candidate import/launch, restore fds in `finally`, and attribute the
-original candidate exception without swallowing the diagnostic. Candidate `os._exit(0)` cannot PASS
-because no test-owned terminal marker exists.
+Caught candidate module import and candidate launch exceptions, including `SyntaxError`, `NameError`,
+and `SystemExit`, are candidate failure with exit 1 when the verifier is otherwise valid. Catch
+candidate `BaseException` only around candidate import/launch, restore fds in `finally`, and
+attribute the original candidate exception without swallowing the diagnostic. Candidate
+`os._exit(0)` cannot PASS because no test-owned terminal marker exists; its abnormal process ending
+is not a raw-zero success and receives bounded triage rather than automatic candidate repair.
 
-Every other test, driver, or oracle exception is `INVALID_VERIFY` with exit 2. Argument parser
-failures, stale brief checks, broken known-answer controls, capture mechanics failures, unexpected
-comparison failures, and source-binding failures are not candidate defects. The controlling Verify
-session also treats an unmarked internal test exit 1, any exit/marker mismatch, and exit 0 without
-an exact PASS marker as invalid verification with exit 2.
+Every exception raised by test-owned test, driver, or oracle code is `INVALID_VERIFY` with exit 2.
+Argument parser failures, stale brief checks, broken known-answer controls, capture mechanics
+failures, unexpected comparison failures, and source-binding failures are not candidate defects. For
+a normally completed test procedure, the controlling Verify-child treats an unmarked internal test
+exit 1, any exit/marker mismatch, and exit 0 without an exact PASS marker as invalid verification
+with exit 2. This generic missing-marker rule applies only to a normally completed test procedure.
+
+An external crash, signal, per-variant timeout, or backend limitation is initially uncertain, never
+immediate candidate repair. Verify-child performs bounded triage using raw process status, captured
+diagnostics, and a minimal validity/environment recheck. When that triage establishes that
+**authoritative execution did not complete** for an external cause, the controlling suite returns
+existing `NOT_RUN`/exit 3 with summary `authoritative execution did not complete`, no fallback and no
+publication. Do not fabricate a test-owned marker or rewrite the raw exit/signal/timeout. A normally
+completed candidate exception remains exit 1 and a test-owned exception remains exit 2.
 
 ## 9. Terminal protocol
 
@@ -289,49 +338,62 @@ an exact PASS marker as invalid verification with exit 2.
 | 0 | `VERIFY_VARIANT_PASS` | Supported requested-scope PASS only |
 | 1 | `VERIFY_CANDIDATE_FAIL` | Candidate/contract failure established by valid Verify; no publication |
 | 2 | `INVALID_VERIFY` | Invalid verifier/oracle/command/stale brief/procedure; no candidate backtrack or publication |
-| 3 | `NOT_RUN` | Required backend/environment did not run; no fallback or publication |
+| 3 | `NOT_RUN` | `authoritative execution did not complete`: required backend/environment was unavailable or bounded triage established an external crash/signal/timeout/backend limitation; no fallback, candidate repair, or publication |
 | 4 | `MEASUREMENT_UNSATISFIED` | Correctness established but requested measurement unavailable, failed, or inconclusive; exit 4 never publishes |
 | 5 | `VALIDATION_ONLY` | Explicit limited evidence; never supported PASS or publication |
 
-Every terminal marker is the final test-owned stdout line and includes variant, backend,
+Every terminal marker is the last **test-owned Python stdout line** and includes variant, backend,
 `scope=correctness|compile_only|performance|validation_only`, brief hash, operator hash, and test
 hash. Use exact fields `BRIEF_SHA256=<64-lowercase-hex>`,
 `tested_operator_sha256=<64-lowercase-hex>`, and `tested_test_sha256=<64-lowercase-hex>`; supported
-PASS additionally requires the expected supported scope and the controlling session's single tested
-source and test hashes.
+PASS additionally requires the expected supported scope and the controlling suite's single tested
+source and test hashes. AC_RESULT lines precede this terminal marker and add no fields to it.
 
-PASS requires both process exit 0 and the exact final `VERIFY_VARIANT_PASS` marker. Missing or
-mismatched markers are invalid verification, including exit 0 without exact PASS, exit 1 without
+The marker need not be the last raw simulator stdout line. A runtime may append trailers after the
+test's final Python write; preserve those bytes in raw stdout and treat them only as external
+**non-authoritative diagnostics**. They neither invalidate an otherwise exact marker nor supply,
+replace, or modify a verdict. Candidate diagnostics remain captured/prefixed before the marker.
+
+PASS requires raw process exit 0 and the exact `VERIFY_VARIANT_PASS` marker as the last test-owned
+Python stdout line. For a normally completed test procedure, missing or mismatched markers are
+invalid verification, including exit 0 without exact PASS, exit 1 without
 `VERIFY_CANDIDATE_FAIL`, an unsupported scope, wrong backend/variant, wrong brief hash, or wrong
-operator hash. Candidate-printed markers and zero exit from `os._exit(0)` never satisfy the
-protocol.
+operator hash. External crash/signal/timeout instead follows bounded triage and existing exit 3;
+missing output after abnormal termination is not generic normal-completion invalidity.
+Candidate-printed markers and zero exit from `os._exit(0)` never satisfy the protocol.
 
-After measurement exit 4, any explicitly permitted correctness-only delivery requires a separate
-fresh correctness-scope full suite with exit 0 and matching PASS markers. Never publish directly
-from exit 4.
+After measurement exit 4, correctness-only delivery requires prior brief
+`correctness_only_after_unsatisfied_measurement: permitted` and a separate fresh correctness-scope
+full suite with exit 0 and matching PASS markers. Never publish directly from exit 4; when the
+field is `forbidden` (its default), mandatory performance cannot downgrade.
 
 ## 10. Controlling-suite hash binding and validity
 
-The controlling Verify session preserves every raw exit/stdout/stderr stream and applies the
-terminal protocol mechanically. Hash `test_operator.py` before every process and include
-`tested_test_sha256` in each controlled terminal marker. The first variant with a supported PASS
-fixes `tested_operator_sha256` and `tested_test_sha256`; every later supported PASS marker/run must
-print both tested hashes and actually read byte-identical source and test bytes. Every other variant
-must use those same bytes. Any source change between variants invalidates the whole suite with exit
-2 and requires fresh full Verify. Any test edit after any variant result invalidates the whole
-suite and requires a fresh full suite. No mixed-suite publication is permitted.
+Verify-child preserves every raw exit/stdout/stderr stream, applies the terminal protocol
+mechanically, and returns the suite to the parent. Hash `test_operator.py` before every process and
+include `tested_test_sha256` in each controlled terminal marker. The first variant with a supported
+PASS fixes `tested_operator_sha256` and `tested_test_sha256`; every later supported PASS marker/run
+must print both tested hashes and actually read byte-identical source and test bytes. Every other
+variant must use those same bytes. Any source change between variants invalidates the whole suite
+with exit 2 and requires a new suite. Any test edit after candidate reading or any variant result
+also requires a new suite. No mixed-suite publication is permitted.
 
-Only after all variants pass, run and finish the route/source audit. Record
-`audited_operator_sha256` and `audited_test_sha256` from the bytes the audit actually reads and
-require them to equal `tested_operator_sha256` and `tested_test_sha256`. An audit/source/test
+Only after all variants pass does the parent run and finish the route/source tool audit. The parent
+records `audited_operator_sha256` and `audited_test_sha256` from the bytes its tools actually read
+and requires them to equal `tested_operator_sha256` and `tested_test_sha256`. An audit/source/test
 mismatch is invalid verification. Never combine variants, audit results, or publication bytes from
 different candidate or test hashes.
 
-Immediately before publication, rehash temp `operator.py` and `test_operator.py` and require
-`tested_operator_sha256` and `tested_test_sha256`. Publication uses the tested-hash sibling-temp
-protocol in the Verify SKILL. Any non-PASS outcome, unsupported marker, missing raw process result,
-audit failure, source mismatch, or test mismatch leaves user output unchanged.
+Immediately before publication, the parent rehashes temp `operator.py` and `test_operator.py` and
+requires `tested_operator_sha256` and `tested_test_sha256`. Publication uses only the parent-side
+tested-hash sibling-temp protocol in the Verify SKILL; Verify-child never publishes. Any non-PASS
+outcome, unsupported marker, missing raw process result, AC/audit failure, source mismatch, test
+mismatch, destination change, or detected child user-output write blocks publication.
 
-Invalid verification changes no candidate or brief bytes. Correct only the Verify-owned procedure
-and rerun. Valid candidate failure can return to Implement; a structural brief contradiction can
-return to Design. Measurement limitations never justify speculative candidate edits.
+Invalid verification changes no candidate or brief bytes and requires a new suite rather than
+correcting and resuming the old suite. Valid candidate failure can return through the parent to a
+fresh Implement child for local repair with byte-identical brief/test, followed by fresh Verify
+review/adoption before candidate reading. A structural brief contradiction returns to a fresh
+Design child and a new suite. Measurement limitations never justify speculative candidate edits;
+only a brief-authorized measurement-only retry with unchanged candidate, test, and brief can remain
+in the same suite.

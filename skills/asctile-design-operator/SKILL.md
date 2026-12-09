@@ -19,6 +19,12 @@ compile, or launch anything. Design reads installed-package contracts and perfor
 read-only capability introspection. A compile probe named by a brief is work for
 Implement, not an activity Design performs.
 
+The controlling parent dispatches Design, Implement, and Verify as **separate fresh child
+sessions** and authors no brief, candidate, test, or evidence artifact. This fresh Design
+child writes only the temporary brief and returns its path or an ordinary response to the
+parent. It never publishes; the parent alone publishes after supported PASS and the required
+AC and tool audits.
+
 ## Entry conditions
 
 Use this skill for a new AscTile operator, or when an authorized structural/contract
@@ -167,8 +173,11 @@ and early probes. Use provenance labels `user`, `installed_query`, `applied_comp
 
 The brief does not prescribe a kernel entry-point symbol, candidate protocol identifier,
 or operator-specific validation magic word. Later stages attach content-derived identity
-without changing the mathematical contract. Any brief change invalidates the later
-test's `BRIEF_SHA256`; the later test must be refreshed against the reissued bytes.
+without changing the mathematical contract. Any brief change invalidates the later test's
+`BRIEF_SHA256`. After candidate internals have been read, any brief change also invalidates the
+existing suite: a fresh Design child reissues the complete brief and a fresh Verify child creates a
+new suite before reading candidate internals. Refreshing `BRIEF_SHA256` in a previously used test is
+not adoption and cannot continue the old suite.
 
 ### Structural backtrack
 

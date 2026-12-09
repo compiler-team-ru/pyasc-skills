@@ -8,17 +8,21 @@ compatibility: Requires the installed pyasc package (`from asc.experimental impo
 
 ## Overview
 
-Implement consumes the complete `<session-temp>/pyasc/<run-id>/brief.md` and writes only the
-working `<session-temp>/pyasc/<run-id>/operator.py`. Implement never writes
-`test_operator.py` or any other workspace artifact, never publishes `operator.py` to user-output,
-and never writes user output directly. Design owns the brief; Verify independently owns the test,
-acceptance, and any later publication.
+Implement runs in a fresh Implement child session and consumes the complete
+`<session-temp>/pyasc/<run-id>/brief.md`. It writes only the working
+`<session-temp>/pyasc/<run-id>/operator.py`. Implement-child must **not create, edit, read, or run
+`test_operator.py`**, any candidate-specific test, or any other workspace artifact. It never
+publishes `operator.py` to user-output and never writes user output directly. Design owns the brief;
+Verify-child independently owns the test and returns suite evidence; the controlling parent owns
+acceptance audits and any later publication.
 
-The candidate contains selected kernels/helpers and one operator-facing `launch` boundary. The
-candidate contains no protocol-facing `main`, driver, oracle, input generator, measurement loop,
-or reporting protocol. Implement hands Verify a compile/smoke-probed candidate, not a final
-correctness or performance verdict. Verify owns acceptance and Deliver; Design owns structural
-choices.
+The controlling parent dispatches Design, Implement, and Verify as separate fresh child sessions
+and authors no brief, candidate, test, or evidence artifact. The candidate contains selected
+kernels/helpers and one operator-facing `launch` boundary. The candidate contains no protocol-facing
+`main`, driver, oracle, input generator, measurement loop, or reporting protocol. Implement-child
+returns a compile/smoke-probed candidate to the parent, not a final correctness or performance
+verdict. The parent alone owns Deliver after a supported PASS plus AC and tool audits; Design owns
+structural choices.
 
 ## Entry Preconditions
 
@@ -33,8 +37,8 @@ Proceed only when the original task and a complete brief are available, includin
 - stable Implement-owned numerical items and any required early compile probes. Final values and
   probe outcomes may be open; structural fields may not be hollow.
 
-A missing, contradictory, or infeasible structural field goes back to
-`asctile-design-operator`; do not guess or emit a partial candidate. Return an ordinary
+A missing, contradictory, or infeasible structural field returns through the parent to a fresh
+`asctile-design-operator` child; do not guess or emit a partial candidate. Return an ordinary
 contract-defect explanation without creating `operator.py` or `test_operator.py`. The user's
 configured installed-package environment must be available for required capability checks.
 
@@ -42,15 +46,16 @@ configured installed-package environment must be available for required capabili
 
 The ordinary session workspace contains only Design-owned `brief.md`, Implement-owned
 `operator.py`, and Verify-owned `test_operator.py`. Implement edits only `operator.py`; the brief
-and test remain byte-identical during local implementation repair. Handoff is an ordinary stage
-call in the current session, with unresolved evidence stated in plain language. No persistent
-lifecycle, report, counter, handoff, or evidence file is created. Implement does not activate
-audit/performance extensions; explicitly selected evidence capabilities remain Verify-owned.
+and test remain byte-identical during local implementation repair. Implement-child returns its
+candidate and unresolved evidence to the controlling parent in plain language; it does not join a
+Design or Verify child session. No persistent lifecycle, report, counter, handoff, or evidence file
+is created. Implement does not activate audit/performance extensions; explicitly selected evidence
+capabilities remain Verify-owned.
 
-Implement never edits the Verify test and never creates a candidate-specific test, oracle, CLI,
-or publication artifact. Early compile/smoke probes are diagnostic only and use disposable
-sibling-temp locations with no persistent artifacts. Cache, captures, and other diagnostic output
-stay outside the three-file workspace and outside user output.
+Implement never creates, edits, reads, or runs the Verify test and never creates a
+candidate-specific test, oracle, CLI, or publication artifact. Early compile/smoke probes are
+diagnostic only and use disposable sibling-temp locations with no persistent artifacts. Cache,
+captures, and other diagnostic output stay outside the three-file workspace and outside user output.
 
 ## Route → References
 
@@ -149,16 +154,17 @@ Work in this order.
    ordering and in-place initial-value semantics. Keep all JIT launches inside `launch`; do not add
    a protocol entrypoint, sibling candidate module, authoritative measurement, or reporting code.
 3. **Compile early, then smoke diagnostically.** Execute required early compile probes and the
-   smallest useful smoke cases with `python -I -B`. Use inline disposable probe commands or an
-   existing Verify-owned test without editing the test. Put compiler caches and captures only in
-   disposable sibling-temp locations. Separate processes and fresh cache locations are used when
-   required by the brief/backend. Smoke creates no persistent artifacts, no authoritative verdict,
-   and no additional workspace files. Fix local errors by changing one hypothesis at a time and
-   rerunning the smallest failing case.
-4. **Hand off or backtrack in the session.** State exact commands, environment/cache facts,
-   source-value choices, memory/smoke output, and unresolved defects in the ordinary handoff. Do
-   not tune against ticks or declare success from smoke output. Verify independently authors every
-   acceptance outcome after fresh full verification.
+   smallest useful smoke cases with `python -I -B`. Use only independent inline disposable probe
+   commands; never create, edit, read, or run `test_operator.py` or a candidate-specific substitute.
+   Put compiler caches and captures only in disposable sibling-temp locations. Separate processes
+   and fresh cache locations are used when required by the brief/backend. Smoke creates no
+   persistent artifacts, no authoritative verdict, and no additional workspace files. Fix local
+   errors by changing one hypothesis at a time and rerunning the smallest failing case.
+4. **Return or backtrack through the parent.** State exact commands, environment/cache facts,
+   source-value choices, memory/smoke output, and unresolved defects in the ordinary child result.
+   Do not tune against ticks or declare success from smoke output. The parent routes the candidate
+   to a fresh Verify-child, which independently authors or reviews/adopts the test and produces
+   every acceptance outcome after fresh full verification.
 
 ## Environment handling
 
@@ -176,19 +182,29 @@ drift.
 
 ## Backtracking and session-local no-progress stop
 
-- **Local defect:** wrong tile/grid/offset/option, compile error, UB overflow, boundary
-  predication, output mapping, mutation initialization, or guard violation that can be fixed
-  without changing the brief. Implement may edit only temp `operator.py` and rerun the affected
-  disposable case; brief and test bytes remain unchanged before fresh full Verify.
+- **Local defect:** a valid Verify suite establishes wrong tile/grid/offset/option, compile error,
+  UB overflow, boundary predication, output mapping, mutation initialization, or guard violation
+  that can be fixed without changing the brief. A fresh Implement child may edit only temp
+  `operator.py` and rerun an independent disposable case; brief and test bytes remain unchanged.
+  Before reading the repaired candidate, a fresh Verify-child reviews and adopts the byte-identical
+  test's inputs, oracle, comparator/controls, and declared AC mapping. If adoption is impossible,
+  that child returns before candidate reading and the next fresh Verify-child starts without the
+  old test to create a new suite.
 - **Structural evidence:** no legal source-value choice can satisfy the brief's route, phase graph,
   residency, fusion, output, mutation, or boundary structure. Stop editing and return evidence to
-  Verify for classification through an ordinary session handoff. Only after Verify classifies
-  structural does Design reissue the complete brief in full. Implement then synchronizes only temp
-  `operator.py` to the reissued brief. Verify never edits the candidate.
+  the parent. For a structural classification, the parent dispatches a fresh Design child to
+  reissue the complete brief in full and a fresh Implement child to synchronize only temp
+  `operator.py`. The changed brief requires a new suite; Verify never edits the candidate.
 - **Invalid verification:** a wrong Verify-owned test, oracle, environment, or procedure produces
-  no implementation change. Wait for a valid Verify result; candidate bytes remain unchanged.
-- **Uncertain classification:** Verify performs one bounded reduction or validity recheck without
-  speculative candidate edits. Implement waits for a classified result.
+  no implementation change. Candidate and brief bytes remain unchanged and the parent requires a
+  new suite; an invalid suite is never patched and resumed as if continuous.
+- **Changed test/scope or boundary breach:** any test or requested-scope change after candidate
+  reading, or any create/edit/read/run-test or other ownership breach, requires a new suite and no
+  local-repair shortcut.
+- **Uncertain classification:** an external crash, signal, timeout, or backend limitation first
+  receives bounded triage without speculative candidate edits. Implement waits for a classified
+  result; authoritative execution that did not complete for an external cause is existing
+  `NOT_RUN`/exit 3, not automatic candidate repair.
 
 Session-local anti-thrashing limits are at most two failed same-signature local hypotheses, two
 structural reissues, and two uncertain reductions. Exhausting the applicable cap stops edits and
@@ -198,8 +214,8 @@ change that would alter the frozen contract or brief.
 
 ## Output
 
-The ordinary Implement output is only the working temp
-`<session-temp>/pyasc/<run-id>/operator.py` plus a plain-language session handoff. Implement never
-publishes the candidate to user-output and never writes user output; existing user files remain
-unchanged. Final correctness, outcome classification, reproducibility, ticks, and Deliver belong
-to Verify.
+The ordinary Implement-child output is only the working temp
+`<session-temp>/pyasc/<run-id>/operator.py` plus a plain-language result returned to the parent.
+Implement never publishes the candidate to user-output and never writes user output; existing user
+files remain unchanged. Verify-child returns independent correctness, outcome, reproducibility, and
+tick evidence; the parent owns final audit and Deliver.
