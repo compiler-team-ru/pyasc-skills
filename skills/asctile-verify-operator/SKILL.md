@@ -59,7 +59,7 @@ simulator evidence for an NPU request or NPU evidence for a simulator request.
 |---|---|---|
 | `vector` | [references/vector.md](references/vector.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md` |
 | `cube` | [references/cube.md](references/cube.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md` |
-| `cube_vector` | [references/cube.md](references/cube.md) + [references/cube-vector.md](references/cube-vector.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md`; do not load the full `vector.md` playbook |
+| `cube_vector` | [references/cube.md](references/cube.md) + [references/cube-vector.md](references/cube-vector.md) + [references/harness.md](references/harness.md) | Only the selected `simulator.md` or `npu.md`; **conditional exception:** load [references/vector.md](references/vector.md) **only when** a selected Vector phase uses a mechanism **not covered** by `cube-vector.md`; record the uncovered mechanism and reason. Do not load the full `vector.md` playbook by default. |
 
 Backend references supply installed preflight, synchronization, residency, output-capture, and
 metric mechanics. The independent test recipe owns the candidate boundary, process protocol,
